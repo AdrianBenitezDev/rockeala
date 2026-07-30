@@ -10,6 +10,7 @@
     "deploy": "firebase deploy --only functions",
     "logs": "firebase functions:log",
     "seed:demo": "node ./scripts/seed-firestore.js",
+    "audit:stock-integrity": "node ./scripts/audit-stock-service-integrity.js",
     "migrate:tenants": "node ./scripts/migrate-to-tenants.js",
     "sync:plans": "node ./scripts/sync-plans.js",
     "sync:tenant-service-config": "node ./scripts/sync-tenant-service-config.js"

@@ -53,6 +53,7 @@ const ADMIN_ACCESS_MANAGER_EMAILS = new Set([
 ]);
 const TENANT_STORAGE_KEY = "agendasimple.admin.tenantId";
 const TOAST_AUTO_DISMISS_MS = 4200;
+const ACTION_TOAST_AUTO_DISMISS_MS = 3000;
 const APPOINTMENT_WEEK_START_DAY = 2;
 const APPOINTMENT_WEEK_DAY_COUNT = 5;
 const APPOINTMENT_DAY_START_HOUR = 10;
@@ -64,6 +65,11 @@ const APPOINTMENT_THEME_PALETTE = [
   { color: "rgba(194, 141, 31, 0.94)", background: "rgba(194, 141, 31, 0.18)" },
   { color: "rgba(108, 77, 173, 0.94)", background: "rgba(108, 77, 173, 0.18)" },
   { color: "rgba(33, 97, 166, 0.94)", background: "rgba(33, 97, 166, 0.18)" }
+];
+const STOCK_TYPE_OPTIONS = [
+  { value: "unidad", label: "Unidad" },
+  { value: "gramos", label: "Gramos" },
+  { value: "mililitros", label: "Mililitros" }
 ];
 
 const state = {
@@ -79,10 +85,11 @@ const state = {
   stock: [],
   products: [],
   salonMedia: [],
-  stockUi: createEmptyInventoryUiState(),
+  stockUi: createEmptyStockUiState(),
   productUi: createEmptyInventoryUiState(),
   salonUi: createEmptySalonUiState(),
   appointmentUi: createEmptyAppointmentUiState(),
+  associationUi: createEmptyAssociationUiState(),
   unsubscribers: [],
   subscribedAdminId: null,
   activeView: resolveInitialView(),
@@ -100,6 +107,7 @@ const state = {
     teamEntryId: "",
     teamEntryType: "",
     tenantRoleId: "",
+    serviceAssociatedStock: [],
     clientProfile: createEmptyClientProfile()
   },
   messages: {
@@ -113,7 +121,8 @@ const state = {
     team: createEmptyMessage(),
     settings: createEmptyMessage(),
     roles: createEmptyMessage()
-  }
+  },
+  actionToast: createEmptyMessage()
 };
 
 const topBanner = document.getElementById("top-banner");
@@ -127,6 +136,7 @@ const guestBanner = document.getElementById("guest-banner");
 const sessionAuthButton = document.getElementById("session-auth-button");
 const authMessage = document.getElementById("auth-message");
 const profileMessage = document.getElementById("profile-message");
+const actionToastMessage = document.getElementById("action-toast-message");
 const sessionHelper = document.getElementById("session-helper");
 const profileImage = document.getElementById("profile-image");
 const profileUploadTrigger = document.getElementById("profile-upload-trigger");
@@ -139,6 +149,7 @@ const toastDismissTimers = {
   auth: 0,
   profile: 0
 };
+let actionToastDismissTimer = 0;
 const panelDomReady = Boolean(
   sessionAuthButton
   && profileUploadTrigger
@@ -205,6 +216,17 @@ function createEmptyInventoryUiState() {
   };
 }
 
+function createEmptyStockUiState() {
+  return {
+    searchQuery: "",
+    deletingId: "",
+    formSaving: false,
+    savingId: "",
+    batchSaving: false,
+    drafts: {}
+  };
+}
+
 function createEmptySalonUiState() {
   return {
     activeId: "",
@@ -217,7 +239,28 @@ function createEmptyAppointmentUiState() {
   return {
     selectedProfessionalId: "all",
     detailAppointmentId: "",
-    detailFeedback: ""
+    completionAppointmentId: "",
+    detailFeedback: "",
+    manualRegisterOpen: false,
+    manualRegisterSaving: false,
+    manualServiceSearchQuery: "",
+    manualSelectedServiceId: "",
+    manualDate: "",
+    manualTime: "",
+    manualClientName: "",
+    manualNotes: "",
+    manualFeedback: "",
+    updatingId: "",
+    updatingStatus: ""
+  };
+}
+
+function createEmptyAssociationUiState() {
+  return {
+    mode: "",
+    stockId: "",
+    serviceStockSearchQuery: "",
+    stockServiceSearchQuery: ""
   };
 }
 
@@ -342,6 +385,40 @@ function formatDateOnly(rawValue) {
   }
 
   return dateValue.toISOString().slice(0, 10);
+}
+
+function formatDateForInput(rawValue = new Date()) {
+  const dateValue = rawValue instanceof Date ? rawValue : toTenantDate(rawValue) || new Date(rawValue);
+
+  if (!(dateValue instanceof Date) || Number.isNaN(dateValue.getTime())) {
+    return "";
+  }
+
+  const year = String(dateValue.getFullYear());
+  const month = String(dateValue.getMonth() + 1).padStart(2, "0");
+  const day = String(dateValue.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatTimeForInput(rawValue = new Date()) {
+  const dateValue = rawValue instanceof Date ? rawValue : toTenantDate(rawValue) || new Date(rawValue);
+
+  if (!(dateValue instanceof Date) || Number.isNaN(dateValue.getTime())) {
+    return "";
+  }
+
+  const hours = String(dateValue.getHours()).padStart(2, "0");
+  const minutes = String(dateValue.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+function getCurrentTenantDateTimeParts() {
+  const now = toTenantDate(new Date()) || new Date();
+
+  return {
+    date: formatDateForInput(now),
+    time: formatTimeForInput(now)
+  };
 }
 
 function toDateMillis(rawValue) {
@@ -490,8 +567,313 @@ function normalizeSearchText(value) {
     .trim();
 }
 
+function normalizeStockType(value) {
+  const normalizedValue = String(value || "").trim().toLowerCase();
+  return STOCK_TYPE_OPTIONS.some((entry) => entry.value === normalizedValue)
+    ? normalizedValue
+    : "unidad";
+}
+
+function isMeasuredStockType(stockType) {
+  return stockType === "gramos" || stockType === "mililitros";
+}
+
+function getStockMeasurementUnit(stockType) {
+  if (stockType === "gramos") {
+    return "g";
+  }
+
+  if (stockType === "mililitros") {
+    return "ml";
+  }
+
+  return "u";
+}
+
+function resolveStockTypeLabel(stockType) {
+  const normalizedType = normalizeStockType(stockType);
+  return STOCK_TYPE_OPTIONS.find((entry) => entry.value === normalizedType)?.label || "Unidad";
+}
+
+function normalizePositiveNumber(value, fallback = 0) {
+  const parsedValue = Number(value);
+  return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : fallback;
+}
+
+function normalizeInventoryQuantity(value) {
+  return Math.max(0, Math.floor(Number(value) || 0));
+}
+
+function getStockUnitEquivalent(item) {
+  const stockType = normalizeStockType(item?.stockType);
+
+  if (!isMeasuredStockType(stockType)) {
+    return 1;
+  }
+
+  return normalizePositiveNumber(item?.unitEquivalent, 1);
+}
+
+function getStockRemainingInCurrentUnit(item) {
+  const stockType = normalizeStockType(item?.stockType);
+  const quantity = normalizeInventoryQuantity(item?.quantity);
+
+  if (quantity <= 0) {
+    return 0;
+  }
+
+  if (!isMeasuredStockType(stockType)) {
+    return 1;
+  }
+
+  const unitEquivalent = getStockUnitEquivalent(item);
+  const remainingValue = Number(item?.remainingInCurrentUnit);
+
+  if (Number.isFinite(remainingValue) && remainingValue > 0) {
+    return Math.min(unitEquivalent, remainingValue);
+  }
+
+  return unitEquivalent;
+}
+
+function buildStockInventoryFields({
+  quantity,
+  stockType,
+  unitEquivalent,
+  remainingInCurrentUnit,
+  previousItem = null,
+  forceResetRemaining = false
+}) {
+  const normalizedQuantity = normalizeInventoryQuantity(quantity);
+  const normalizedType = normalizeStockType(stockType);
+  const normalizedUnitEquivalent = isMeasuredStockType(normalizedType)
+    ? normalizePositiveNumber(unitEquivalent, getStockUnitEquivalent(previousItem))
+    : 1;
+
+  if (normalizedQuantity <= 0) {
+    return {
+      quantity: 0,
+      stockType: normalizedType,
+      unitEquivalent: normalizedUnitEquivalent,
+      remainingInCurrentUnit: 0
+    };
+  }
+
+  if (!isMeasuredStockType(normalizedType)) {
+    return {
+      quantity: normalizedQuantity,
+      stockType: normalizedType,
+      unitEquivalent: 1,
+      remainingInCurrentUnit: 1
+    };
+  }
+
+  const previousType = normalizeStockType(previousItem?.stockType);
+  const previousUnitEquivalent = getStockUnitEquivalent(previousItem);
+  const canReuseRemaining = !forceResetRemaining
+    && previousItem
+    && previousType === normalizedType
+    && previousUnitEquivalent === normalizedUnitEquivalent;
+  const requestedRemaining = Number(remainingInCurrentUnit);
+  const previousRemaining = Number.isFinite(requestedRemaining) && requestedRemaining > 0
+    ? requestedRemaining
+    : (canReuseRemaining ? getStockRemainingInCurrentUnit(previousItem) : normalizedUnitEquivalent);
+
+  return {
+    quantity: normalizedQuantity,
+    stockType: normalizedType,
+    unitEquivalent: normalizedUnitEquivalent,
+    remainingInCurrentUnit: Math.max(1, Math.min(normalizedUnitEquivalent, normalizePositiveNumber(previousRemaining, normalizedUnitEquivalent)))
+  };
+}
+
+function stockItemNeedsInventoryMigration(item = {}) {
+  const hasStockType = Object.prototype.hasOwnProperty.call(item, "stockType");
+  const normalizedType = normalizeStockType(item?.stockType);
+  const hasUnitEquivalent = Object.prototype.hasOwnProperty.call(item, "unitEquivalent");
+  const hasRemaining = Object.prototype.hasOwnProperty.call(item, "remainingInCurrentUnit");
+  const quantity = normalizeInventoryQuantity(item?.quantity);
+
+  if (!hasStockType) {
+    return true;
+  }
+
+  if (isMeasuredStockType(normalizedType) && !hasUnitEquivalent) {
+    return true;
+  }
+
+  if (quantity > 0 && !hasRemaining) {
+    return true;
+  }
+
+  return false;
+}
+
+function normalizeStockItem(item = {}) {
+  const normalizedFields = buildStockInventoryFields({
+    quantity: item.quantity,
+    stockType: item.stockType,
+    unitEquivalent: item.unitEquivalent,
+    remainingInCurrentUnit: item.remainingInCurrentUnit,
+    previousItem: item
+  });
+
+  return {
+    ...item,
+    inventoryNeedsMigration: stockItemNeedsInventoryMigration(item),
+    ...normalizedFields
+  };
+}
+
+function pruneStockDrafts() {
+  const availableIds = new Set(state.stock.map((item) => item.id));
+
+  state.stockUi.drafts = Object.entries(state.stockUi.drafts).reduce((accumulator, [stockId, draft]) => {
+    if (availableIds.has(stockId)) {
+      accumulator[stockId] = draft;
+    }
+
+    return accumulator;
+  }, {});
+}
+
+function normalizeServiceAssociationAmount(value) {
+  const parsedValue = Number(value);
+  return Number.isFinite(parsedValue) && parsedValue > 0
+    ? Math.round(parsedValue * 100) / 100
+    : 0;
+}
+
+function normalizeServiceAssociatedStockEntry(entry = {}, stockItem = null) {
+  const fallbackStockItem = stockItem || state.stock.find((item) => item.id === entry?.stockId);
+  const stockId = String(entry?.stockId || fallbackStockItem?.id || "").trim();
+
+  if (!stockId) {
+    return null;
+  }
+
+  const stockTypeSnapshot = normalizeStockType(fallbackStockItem?.stockType || entry?.stockTypeSnapshot);
+  const unitEquivalentSnapshot = isMeasuredStockType(stockTypeSnapshot)
+    ? normalizePositiveNumber(fallbackStockItem?.unitEquivalent ?? entry?.unitEquivalentSnapshot, 1)
+    : 1;
+  const amountPerService = normalizeServiceAssociationAmount(entry?.amountPerService);
+
+  if (amountPerService <= 0) {
+    return null;
+  }
+
+  return {
+    stockId,
+    stockNameSnapshot: String(fallbackStockItem?.name || entry?.stockNameSnapshot || "Insumo").trim() || "Insumo",
+    stockTypeSnapshot,
+    unitEquivalentSnapshot,
+    amountPerService
+  };
+}
+
+function normalizeServiceAssociatedStock(entries = [], stockItems = state.stock) {
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+
+  const normalizedEntries = [];
+  const seenIds = new Set();
+
+  entries.forEach((entry) => {
+    const matchingStockItem = stockItems.find((item) => item.id === entry?.stockId) || null;
+    const normalizedEntry = normalizeServiceAssociatedStockEntry(entry, matchingStockItem);
+
+    if (!normalizedEntry || seenIds.has(normalizedEntry.stockId)) {
+      return;
+    }
+
+    normalizedEntries.push(normalizedEntry);
+    seenIds.add(normalizedEntry.stockId);
+  });
+
+  return normalizedEntries;
+}
+
+function normalizeServiceItem(item = {}) {
+  return {
+    ...item,
+    associatedStock: normalizeServiceAssociatedStock(item.associatedStock || [], [])
+  };
+}
+
+function getServiceAssociatedStockCount(service) {
+  return normalizeServiceAssociatedStock(service?.associatedStock || [], []).length;
+}
+
+function getStockAssociatedServices(stockId) {
+  const normalizedStockId = String(stockId || "").trim();
+
+  if (!normalizedStockId) {
+    return [];
+  }
+
+  return state.services.filter((service) => (
+    normalizeServiceAssociatedStock(service?.associatedStock || [], []).some((entry) => entry.stockId === normalizedStockId)
+  ));
+}
+
+function getStockAssociationCount(stockId) {
+  return getStockAssociatedServices(stockId).length;
+}
+
+function getServiceAssociationDiagnostics(service, stockItems = state.stock) {
+  const stockMap = new Map(stockItems.map((item) => [item.id, item]));
+  const associatedEntries = normalizeServiceAssociatedStock(service?.associatedStock || [], []);
+  const diagnostics = associatedEntries.map((entry) => {
+    const stockItem = stockMap.get(entry.stockId) || null;
+    const missing = !stockItem;
+    const stale = Boolean(stockItem) && (
+      normalizeStockType(stockItem.stockType) !== normalizeStockType(entry.stockTypeSnapshot)
+      || getStockUnitEquivalent(stockItem) !== normalizePositiveNumber(entry.unitEquivalentSnapshot, 1)
+    );
+
+    return {
+      entry,
+      stockItem,
+      missing,
+      stale
+    };
+  });
+
+  return {
+    total: diagnostics.length,
+    missingCount: diagnostics.filter((item) => item.missing).length,
+    staleCount: diagnostics.filter((item) => item.stale).length,
+    items: diagnostics
+  };
+}
+
+function getServiceIntegritySummary(service) {
+  const diagnostics = getServiceAssociationDiagnostics(service);
+
+  return {
+    associatedCount: diagnostics.total,
+    brokenAssociationCount: diagnostics.missingCount,
+    staleAssociationCount: diagnostics.staleCount
+  };
+}
+
+function getCurrentServiceAssociationDraft() {
+  return normalizeServiceAssociatedStock(state.editor.serviceAssociatedStock || []);
+}
+
+function getCurrentServiceAssociationCount() {
+  return getCurrentServiceAssociationDraft().length;
+}
+
+function getCurrentStockAssociationTarget() {
+  return state.stock.find((item) => item.id === state.associationUi.stockId)
+    || state.stock.find((item) => item.id === state.editor.stockId)
+    || null;
+}
+
 function getInventoryQuantity(item) {
-  return Number(item?.quantity || 0);
+  return normalizeInventoryQuantity(item?.quantity);
 }
 
 function filterInventoryItems(items, searchQuery) {
@@ -549,6 +931,331 @@ function getInventoryStatusTagClass(quantity) {
   return "is-confirmed";
 }
 
+function getStockDraft(stockId) {
+  const item = state.stock.find((entry) => entry.id === stockId);
+  const currentDraft = state.stockUi.drafts[stockId];
+
+  if (!currentDraft) {
+    return {
+      quantity: item ? getInventoryQuantity(item) : 0,
+      remainingInCurrentUnit: item ? getStockRemainingInCurrentUnit(item) : 0
+    };
+  }
+
+  return {
+    quantity: Math.max(0, Math.floor(Number(currentDraft.quantity) || 0)),
+    remainingInCurrentUnit: Math.max(0, Number(currentDraft.remainingInCurrentUnit) || 0)
+  };
+}
+
+function setStockDraft(stockId, nextDraft) {
+  const item = state.stock.find((entry) => entry.id === stockId);
+
+  if (!item) {
+    return;
+  }
+
+  const stockType = normalizeStockType(item.stockType);
+  const normalizedQuantity = Math.max(0, Math.floor(Number(nextDraft.quantity) || 0));
+  const normalizedRemaining = normalizedQuantity <= 0
+    ? 0
+    : (
+      isMeasuredStockType(stockType)
+        ? Math.max(1, Math.min(getStockUnitEquivalent(item), Number(nextDraft.remainingInCurrentUnit) || getStockRemainingInCurrentUnit(item)))
+        : 1
+    );
+  const normalizedDraft = {
+    quantity: normalizedQuantity,
+    remainingInCurrentUnit: normalizedRemaining
+  };
+
+  const quantityChanged = normalizedDraft.quantity !== getInventoryQuantity(item);
+  const remainingChanged = isMeasuredStockType(stockType)
+    && normalizedDraft.quantity > 0
+    && normalizedDraft.remainingInCurrentUnit !== getStockRemainingInCurrentUnit(item);
+
+  if (!quantityChanged && !remainingChanged) {
+    clearStockDraft(stockId);
+    return;
+  }
+
+  state.stockUi.drafts = {
+    ...state.stockUi.drafts,
+    [stockId]: normalizedDraft
+  };
+}
+
+function clearStockDraft(stockId) {
+  if (!state.stockUi.drafts[stockId]) {
+    return;
+  }
+
+  const nextDrafts = { ...state.stockUi.drafts };
+  delete nextDrafts[stockId];
+  state.stockUi.drafts = nextDrafts;
+}
+
+function upsertServiceAssociation(stockId, amountPerService = 1) {
+  const stockItem = state.stock.find((item) => item.id === stockId);
+
+  if (!stockItem) {
+    return;
+  }
+
+  const normalizedAmount = normalizeServiceAssociationAmount(amountPerService);
+
+  if (normalizedAmount <= 0) {
+    return;
+  }
+
+  const existingEntries = getCurrentServiceAssociationDraft();
+  const nextEntries = existingEntries.filter((entry) => entry.stockId !== stockId);
+  const normalizedEntry = normalizeServiceAssociatedStockEntry({
+    stockId,
+    amountPerService: normalizedAmount
+  }, stockItem);
+
+  if (!normalizedEntry) {
+    return;
+  }
+
+  nextEntries.push(normalizedEntry);
+  state.editor.serviceAssociatedStock = nextEntries;
+}
+
+function removeServiceAssociation(stockId) {
+  state.editor.serviceAssociatedStock = getCurrentServiceAssociationDraft()
+    .filter((entry) => entry.stockId !== stockId);
+}
+
+function updateServiceAssociationAmount(stockId, value) {
+  if (value === "") {
+    return;
+  }
+
+  const currentEntries = getCurrentServiceAssociationDraft();
+  const currentEntry = currentEntries.find((entry) => entry.stockId === stockId);
+
+  if (!currentEntry) {
+    return;
+  }
+
+  const normalizedAmount = normalizeServiceAssociationAmount(value);
+
+  if (normalizedAmount <= 0) {
+    return;
+  }
+
+  upsertServiceAssociation(stockId, normalizedAmount);
+  refreshCurrentViewData();
+}
+
+function getFilteredServiceAssociationStockItems() {
+  const normalizedQuery = normalizeSearchText(state.associationUi.serviceStockSearchQuery);
+
+  if (!normalizedQuery) {
+    return state.stock;
+  }
+
+  return state.stock.filter((item) => (
+    normalizeSearchText([item?.name, item?.brand, item?.category].filter(Boolean).join(" "))
+      .includes(normalizedQuery)
+  ));
+}
+
+function getFilteredStockAssociationServices(stockId) {
+  const normalizedQuery = normalizeSearchText(state.associationUi.stockServiceSearchQuery);
+  const services = getStockAssociatedServices(stockId);
+
+  if (!normalizedQuery) {
+    return services;
+  }
+
+  return services.filter((service) => (
+    normalizeSearchText([service?.name, service?.description, service?.area].filter(Boolean).join(" "))
+      .includes(normalizedQuery)
+  ));
+}
+
+function getStockDraftAmount(stockId) {
+  return getStockDraft(stockId).quantity;
+}
+
+function getStockDraftRemaining(stockId) {
+  return getStockDraft(stockId).remainingInCurrentUnit;
+}
+
+function getStockDraftPreviewQuantity(item) {
+  return getStockDraft(item.id).quantity;
+}
+
+function hasPendingStockDraft(item) {
+  const draft = getStockDraft(item.id);
+  const stockType = normalizeStockType(item.stockType);
+
+  if (draft.quantity !== getInventoryQuantity(item)) {
+    return true;
+  }
+
+  if (!isMeasuredStockType(stockType) || draft.quantity <= 0) {
+    return false;
+  }
+
+  return draft.remainingInCurrentUnit !== getStockRemainingInCurrentUnit(item);
+}
+
+function getPendingStockDraftIds() {
+  return state.stock
+    .filter((item) => hasPendingStockDraft(item))
+    .map((item) => item.id);
+}
+
+function formatStockEquivalent(item) {
+  const stockType = normalizeStockType(item?.stockType);
+
+  if (!isMeasuredStockType(stockType)) {
+    return "Se controla por unidades completas.";
+  }
+
+  return `${getStockUnitEquivalent(item)} ${getStockMeasurementUnit(stockType)} por unidad.`;
+}
+
+function buildSaveIconHtml() {
+  return `
+    <span class="button-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+        <path d="M5 4h11l3 3v13H5z"></path>
+        <path d="M8 4v6h8V4"></path>
+        <path d="M9 17h6"></path>
+      </svg>
+    </span>
+  `;
+}
+
+function buildSpinnerHtml() {
+  return `<span class="button-spinner" aria-hidden="true"></span>`;
+}
+
+function buildSaveButtonLabel(label, isSaving = false) {
+  return `${isSaving ? buildSpinnerHtml() : buildSaveIconHtml()}<span>${escapeHtml(label)}</span>`;
+}
+
+function buildProcessingButtonLabel(label, processingLabel, isProcessing = false) {
+  return isProcessing
+    ? `${buildSpinnerHtml()}<span>${escapeHtml(processingLabel)}</span>`
+    : `<span>${escapeHtml(label)}</span>`;
+}
+
+function buildAppointmentCompletionFeedback(response = {}) {
+  const adjustmentResult = Array.isArray(response.stockAdjustmentResult) ? response.stockAdjustmentResult : [];
+  const warnings = Array.isArray(response.stockAdjustmentWarnings) ? response.stockAdjustmentWarnings : [];
+  const appliedEntries = adjustmentResult.filter((entry) => Number(entry?.appliedAmount || 0) > 0);
+
+  if (warnings.length) {
+    if (!appliedEntries.length) {
+      return `Turno completado. No se pudo descontar stock y quedaron ${warnings.length} aviso${warnings.length === 1 ? "" : "s"}.`;
+    }
+
+    return `Turno completado. Se descontaron ${appliedEntries.length} insumo${appliedEntries.length === 1 ? "" : "s"} y quedaron ${warnings.length} aviso${warnings.length === 1 ? "" : "s"}.`;
+  }
+
+  if (appliedEntries.length) {
+    return `Turno completado y stock actualizado en ${appliedEntries.length} insumo${appliedEntries.length === 1 ? "" : "s"}.`;
+  }
+
+  return "Turno completado. No habia insumos para descontar en este servicio.";
+}
+
+function formatStockMovementAmount(value) {
+  const numericValue = Number(value || 0);
+
+  if (!Number.isFinite(numericValue)) {
+    return "0";
+  }
+
+  return new Intl.NumberFormat("es-AR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2
+  }).format(numericValue);
+}
+
+function formatStockAdjustmentAmount(value, stockType) {
+  return `${formatStockMovementAmount(value)} ${getStockMeasurementUnit(normalizeStockType(stockType))}`;
+}
+
+function hasAppointmentCompletionSummary(appointment) {
+  if (!appointment) {
+    return false;
+  }
+
+  return (
+    Array.isArray(appointment.stockAdjustmentResult)
+    && appointment.stockAdjustmentResult.length > 0
+  ) || (
+    Array.isArray(appointment.stockAdjustmentWarnings)
+    && appointment.stockAdjustmentWarnings.length > 0
+  );
+}
+
+function buildAppointmentCompletionCardsHtml(appointment) {
+  const adjustmentResult = Array.isArray(appointment?.stockAdjustmentResult) ? appointment.stockAdjustmentResult : [];
+
+  if (!adjustmentResult.length) {
+    return `
+      <article class="appointment-completion__empty">
+        <strong>Sin descuentos registrados</strong>
+        <p>Este servicio no tenia insumos asociados al momento de completarse.</p>
+      </article>
+    `;
+  }
+
+  return `
+    <div class="appointment-completion__grid">
+      ${adjustmentResult.map((entry) => {
+        const requestedAmount = Number(entry?.requestedAmount || 0);
+        const appliedAmount = Number(entry?.appliedAmount || 0);
+        const stockType = normalizeStockType(entry?.stockTypeSnapshot);
+        const unitEquivalent = normalizePositiveNumber(entry?.unitEquivalentSnapshot, getStockUnitEquivalent(entry));
+        const entryStateClass = appliedAmount <= 0
+          ? "is-empty"
+          : appliedAmount < requestedAmount
+            ? "is-partial"
+            : "is-complete";
+        const entryStateLabel = appliedAmount <= 0
+          ? "Sin descuento"
+          : appliedAmount < requestedAmount
+            ? "Descuento parcial"
+            : "Descuento aplicado";
+
+        return `
+          <article class="appointment-completion-card ${entryStateClass}">
+            <div class="appointment-completion-card__topbar">
+              <strong>${escapeHtml(entry?.stockNameSnapshot || "Insumo")}</strong>
+              <span class="appointment-completion-card__state">${escapeHtml(entryStateLabel)}</span>
+            </div>
+            <div class="appointment-completion-card__metrics">
+              <div>
+                <span>Solicitado</span>
+                <strong>${escapeHtml(formatStockAdjustmentAmount(requestedAmount, stockType))}</strong>
+              </div>
+              <div>
+                <span>Descontado</span>
+                <strong>${escapeHtml(formatStockAdjustmentAmount(appliedAmount, stockType))}</strong>
+              </div>
+            </div>
+            <p class="appointment-completion-card__meta">
+              ${escapeHtml(resolveStockTypeLabel(stockType))}
+              ${isMeasuredStockType(stockType)
+                ? ` - ${formatStockMovementAmount(unitEquivalent)} ${getStockMeasurementUnit(stockType)} por unidad`
+                : ""}
+            </p>
+          </article>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
 function buildInventorySummaryHtml(items, {
   totalLabel = "Productos cargados",
   zeroLabel = "Stock en cero",
@@ -557,15 +1264,15 @@ function buildInventorySummaryHtml(items, {
   const summary = getInventorySummary(items);
 
   return `
-    <article class="metric-card">
+    <article class="metric-card allstock">
       <strong>${escapeHtml(summary.totalProducts)}</strong>
       <span>${escapeHtml(totalLabel)}</span>
     </article>
-    <article class="metric-card">
+    <article class="metric-card dangerstock">
       <strong>${escapeHtml(summary.zeroStock)}</strong>
       <span>${escapeHtml(zeroLabel)}</span>
     </article>
-    <article class="metric-card">
+    <article class="metric-card warningstock">
       <strong>${escapeHtml(summary.lowStock)}</strong>
       <span>${escapeHtml(lowLabel)}</span>
     </article>
@@ -1426,6 +2133,7 @@ function translateAppointmentStatus(status) {
 function translateAppointmentSource(source) {
   const sources = {
     panel: "Panel",
+    "panel-manual": "Panel manual",
     public: "Web",
     web: "Web",
     "public-web": "Web publica"
@@ -1645,6 +2353,89 @@ function applyMessageToElement(element, message) {
   }
 }
 
+function renderActionToast() {
+  applyMessageToElement(actionToastMessage, state.actionToast);
+}
+
+function clearActionToastTimer() {
+  if (!actionToastDismissTimer) {
+    return;
+  }
+
+  window.clearTimeout(actionToastDismissTimer);
+  actionToastDismissTimer = 0;
+}
+
+function clearActionToast() {
+  clearActionToastTimer();
+  state.actionToast = createEmptyMessage();
+  renderActionToast();
+}
+
+function showActionToast(text = "", tone = "") {
+  clearActionToastTimer();
+  state.actionToast = { text, tone };
+  renderActionToast();
+
+  if (!text) {
+    return;
+  }
+
+  actionToastDismissTimer = window.setTimeout(() => {
+    if (state.actionToast.text !== text) {
+      return;
+    }
+
+    state.actionToast = createEmptyMessage();
+    renderActionToast();
+  }, ACTION_TOAST_AUTO_DISMISS_MS);
+}
+
+function openServiceAssociationsOverlay() {
+  state.associationUi.mode = "service";
+  state.associationUi.serviceStockSearchQuery = "";
+  refreshCurrentViewData();
+  window.requestAnimationFrame(() => getViewElement("service-associated-stock-search")?.focus());
+}
+
+function openStockAssociationsOverlay(stockId) {
+  const item = state.stock.find((entry) => entry.id === stockId);
+
+  if (!item) {
+    return;
+  }
+
+  state.associationUi.mode = "stock";
+  state.associationUi.stockId = stockId;
+  state.associationUi.stockServiceSearchQuery = "";
+  refreshCurrentViewData();
+  window.requestAnimationFrame(() => getViewElement("stock-associated-service-search")?.focus());
+}
+
+function closeAssociationOverlay() {
+  if (!state.associationUi.mode) {
+    return;
+  }
+
+  state.associationUi.mode = "";
+  state.associationUi.stockId = "";
+  state.associationUi.serviceStockSearchQuery = "";
+  state.associationUi.stockServiceSearchQuery = "";
+  refreshCurrentViewData();
+}
+
+function confirmServiceAssociationsOverlay() {
+  closeAssociationOverlay();
+  const associationCount = getCurrentServiceAssociationCount();
+  setScopedMessage(
+    "service",
+    associationCount
+      ? `Asociaste ${associationCount} insumo${associationCount === 1 ? "" : "s"}. Guarda el servicio para persistir los cambios.`
+      : "No dejaste insumos asociados en este servicio.",
+    associationCount ? "success" : "warning"
+  );
+}
+
 function clearToastDismissTimer(scope) {
   if (!toastDismissTimers[scope]) {
     return;
@@ -1832,6 +2623,7 @@ function renderBannerState() {
 
   applyMessageToElement(authMessage, state.messages.auth);
   applyMessageToElement(profileMessage, state.messages.profile);
+  renderActionToast();
   syncBannerOffset();
 }
 
@@ -1949,12 +2741,18 @@ function getAppointmentCardClass(status) {
 function buildAppointmentActionsHtml(appointment) {
   const appointmentId = escapeHtml(appointment.id);
   const status = String(appointment.status || "").toLowerCase();
+  const isUpdating = state.appointmentUi.updatingId === appointment.id;
+  const updatingStatus = state.appointmentUi.updatingStatus;
+  const isConfirming = isUpdating && updatingStatus === "confirmed";
+  const isCompleting = isUpdating && updatingStatus === "completed";
+  const isCancelling = isUpdating && updatingStatus === "cancelled";
+  const hasCompletionSummary = hasAppointmentCompletionSummary(appointment);
 
   if (status === "pending") {
     return `
       <div class="appointment-card__actions">
-        <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="confirmed">Confirmar</button>
-        <button class="button button-danger button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled">Cancelar</button>
+        <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="confirmed" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Confirmar", "Confirmando...", isConfirming)}</button>
+        <button class="button button-danger button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Cancelar", "Cancelando...", isCancelling)}</button>
       </div>
     `;
   }
@@ -1962,15 +2760,18 @@ function buildAppointmentActionsHtml(appointment) {
   if (status === "confirmed") {
     return `
       <div class="appointment-card__actions">
-        <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="completed">Completar</button>
-        <button class="button button-secondary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled">Cancelar</button>
+        <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="completed" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Completar", "Completando...", isCompleting)}</button>
+        <button class="button button-secondary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Cancelar", "Cancelando...", isCancelling)}</button>
       </div>
     `;
   }
 
   return `
     <div class="appointment-card__actions appointment-card__actions--closed">
-      <span class="appointment-card__closed-copy">Este turno ya no requiere acciones.</span>
+      <span class="appointment-card__closed-copy">${escapeHtml(status === "completed" ? "Este turno ya fue completado." : "Este turno ya no requiere acciones.")}</span>
+      ${status === "completed" && hasCompletionSummary
+        ? `<button class="button button-secondary button-compact" type="button" data-action="appointment-open-completion" data-id="${appointmentId}">Ver descuento</button>`
+        : ""}
     </div>
   `;
 }
@@ -2238,26 +3039,213 @@ function buildAppointmentsWeekBoardHtml(model) {
 function buildAppointmentDetailActionsHtml(appointment) {
   const appointmentId = escapeHtml(appointment.id);
   const status = String(appointment.status || "").toLowerCase();
+  const isUpdating = state.appointmentUi.updatingId === appointment.id;
+  const updatingStatus = state.appointmentUi.updatingStatus;
+  const isConfirming = isUpdating && updatingStatus === "confirmed";
+  const isCompleting = isUpdating && updatingStatus === "completed";
+  const isCancelling = isUpdating && updatingStatus === "cancelled";
+  const hasCompletionSummary = hasAppointmentCompletionSummary(appointment);
 
   if (status === "pending") {
     return `
-      <button class="button button-danger button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled">Cancelar</button>
-      <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="confirmed">Confirmar</button>
-      <button class="button button-secondary button-compact" type="button" data-action="appointment-reschedule" data-id="${appointmentId}">Reprogramar</button>
+      <button class="button button-danger button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Cancelar", "Cancelando...", isCancelling)}</button>
+      <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="confirmed" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Confirmar", "Confirmando...", isConfirming)}</button>
+      <button class="button button-secondary button-compact" type="button" data-action="appointment-reschedule" data-id="${appointmentId}" ${isUpdating ? "disabled" : ""}>Reprogramar</button>
     `;
   }
 
   if (status === "confirmed") {
     return `
-      <button class="button button-danger button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled">Cancelar</button>
-      <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="completed">Completar</button>
-      <button class="button button-secondary button-compact" type="button" data-action="appointment-reschedule" data-id="${appointmentId}">Reprogramar</button>
+      <button class="button button-danger button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="cancelled" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Cancelar", "Cancelando...", isCancelling)}</button>
+      <button class="button button-primary button-compact" type="button" data-action="appointment-status" data-id="${appointmentId}" data-status="completed" ${isUpdating ? "disabled" : ""}>${buildProcessingButtonLabel("Completar", "Completando...", isCompleting)}</button>
+      <button class="button button-secondary button-compact" type="button" data-action="appointment-reschedule" data-id="${appointmentId}" ${isUpdating ? "disabled" : ""}>Reprogramar</button>
     `;
   }
 
   return `
     <span class="appointment-detail__helper">Este turno ya cambio de estado. Solo dejamos visible la opcion de reprogramar.</span>
+    ${status === "completed" && hasCompletionSummary
+      ? `<button class="button button-secondary button-compact" type="button" data-action="appointment-open-completion" data-id="${appointmentId}">Ver descuento</button>`
+      : ""}
     <button class="button button-secondary button-compact" type="button" data-action="appointment-reschedule" data-id="${appointmentId}">Reprogramar</button>
+  `;
+}
+
+function getFilteredManualAppointmentServices() {
+  const normalizedQuery = normalizeSearchText(state.appointmentUi.manualServiceSearchQuery);
+
+  if (!normalizedQuery) {
+    return state.services;
+  }
+
+  return state.services.filter((service) => (
+    normalizeSearchText([service?.name, service?.description, service?.area].filter(Boolean).join(" "))
+      .includes(normalizedQuery)
+  ));
+}
+
+function buildManualAppointmentOverlayHtml() {
+  if (!state.appointmentUi.manualRegisterOpen) {
+    return "";
+  }
+
+  const services = getFilteredManualAppointmentServices();
+  const selectedService = state.services.find((item) => item.id === state.appointmentUi.manualSelectedServiceId) || null;
+  const isSubmitting = state.appointmentUi.manualRegisterSaving;
+  const helperText = state.appointmentUi.manualFeedback
+    || "Registramos una atencion ya completada y descontamos el stock en el mismo movimiento.";
+
+  return `
+    <div class="appointment-manual-overlay">
+      <article class="appointment-manual">
+        <header class="appointment-manual__header">
+          <div>
+            <p class="eyebrow">Carga manual</p>
+            <h3>Registrar atencion/servicio</h3>
+            <p class="appointment-manual__intro">Selecciona un servicio actual, indica fecha y hora, y lo guardamos como completado.</p>
+          </div>
+          <button class="appointment-detail__close" type="button" data-action="appointment-close-manual-register" aria-label="Cerrar registro manual">x</button>
+        </header>
+        <form class="appointment-manual__form" id="manual-appointment-form">
+          <div class="appointment-manual__layout">
+            <section class="appointment-manual__services">
+              <label class="field">
+                <span>Buscar servicio</span>
+                <input id="manual-appointment-service-search" type="search" placeholder="Nombre, descripcion o area" value="${escapeHtml(state.appointmentUi.manualServiceSearchQuery)}">
+              </label>
+              <div class="appointment-manual__service-list">
+                ${services.length ? services.map((service) => {
+                  const isSelected = service.id === state.appointmentUi.manualSelectedServiceId;
+                  const associatedCount = getServiceAssociatedStockCount(service);
+
+                  return `
+                    <button
+                      class="appointment-manual__service-card ${isSelected ? "is-selected" : ""}"
+                      type="button"
+                      data-action="appointment-manual-select-service"
+                      data-id="${escapeHtml(service.id)}"
+                    >
+                      <div>
+                        <strong>${escapeHtml(service.name || "Servicio")}</strong>
+                        <p>${escapeHtml(service.description || "Sin descripcion publica.")}</p>
+                      </div>
+                      <div class="appointment-manual__service-meta">
+                        <span>${escapeHtml(service.durationMinutes || 0)} min</span>
+                        <span>${escapeHtml(associatedCount)} insumo${associatedCount === 1 ? "" : "s"}</span>
+                      </div>
+                    </button>
+                  `;
+                }).join("") : `
+                  <article class="appointment-manual__empty">
+                    <strong>Sin resultados</strong>
+                    <p>No encontramos servicios con ese termino.</p>
+                  </article>
+                `}
+              </div>
+            </section>
+            <section class="appointment-manual__details">
+              <div class="appointment-manual__selected">
+                <span>Servicio elegido</span>
+                <strong>${escapeHtml(selectedService?.name || "Selecciona un servicio")}</strong>
+                <p>${escapeHtml(selectedService ? `${selectedService.durationMinutes || 0} min - ${selectedService.area || "Sin area"}` : "Necesitamos un servicio para registrar la atencion.")}</p>
+              </div>
+              <div class="appointment-manual__datetime">
+                <label class="field">
+                  <span>Fecha</span>
+                  <input id="manual-appointment-date" type="date" value="${escapeHtml(state.appointmentUi.manualDate)}" required>
+                </label>
+                <label class="field">
+                  <span>Hora</span>
+                  <input id="manual-appointment-time" type="time" value="${escapeHtml(state.appointmentUi.manualTime)}" required>
+                </label>
+                <button class="button button-secondary button-compact" type="button" data-action="appointment-manual-now" ${isSubmitting ? "disabled" : ""}>Ahora</button>
+              </div>
+              <label class="field">
+                <span>Cliente o referencia</span>
+                <input id="manual-appointment-client-name" type="text" placeholder="Ej. Mariana / Walk-in" value="${escapeHtml(state.appointmentUi.manualClientName)}">
+              </label>
+              <label class="field">
+                <span>Notas</span>
+                <textarea id="manual-appointment-notes" rows="3" placeholder="Observaciones opcionales">${escapeHtml(state.appointmentUi.manualNotes)}</textarea>
+              </label>
+              <p class="appointment-manual__feedback">${escapeHtml(helperText)}</p>
+              <div class="appointment-manual__actions">
+                <button class="button button-secondary button-compact" type="button" data-action="appointment-close-manual-register" ${isSubmitting ? "disabled" : ""}>Cancelar</button>
+                <button class="button button-primary" type="submit" ${isSubmitting || !selectedService ? "disabled" : ""}>${buildProcessingButtonLabel("Registrar atencion/servicio", "Registrando...", isSubmitting)}</button>
+              </div>
+            </section>
+          </div>
+        </form>
+      </article>
+    </div>
+  `;
+}
+
+function buildAppointmentCompletionOverlayHtml() {
+  const appointment = state.appointments.find((item) => item.id === state.appointmentUi.completionAppointmentId);
+
+  if (!appointment) {
+    if (state.appointmentUi.completionAppointmentId) {
+      state.appointmentUi.completionAppointmentId = "";
+    }
+    return "";
+  }
+
+  const warnings = Array.isArray(appointment.stockAdjustmentWarnings) ? appointment.stockAdjustmentWarnings : [];
+  const completionFeedback = buildAppointmentCompletionFeedback(appointment);
+  const completedAt = appointment.completedAt ? formatDateTime(appointment.completedAt) : "";
+
+  return `
+    <div class="appointment-completion-overlay">
+      <article class="appointment-completion">
+        <header class="appointment-completion__header">
+          <div>
+            <p class="eyebrow">Atencion registrada</p>
+            <h3>Turno completado y stock actualizado</h3>
+            <p class="appointment-completion__intro">${escapeHtml(completionFeedback)}</p>
+          </div>
+          <button class="appointment-detail__close" type="button" data-action="appointment-close-completion" aria-label="Cerrar resumen de stock">x</button>
+        </header>
+        <div class="appointment-completion__meta">
+          <div class="appointment-completion__meta-item">
+            <span>Cliente</span>
+            <strong>${escapeHtml(appointment.clientName || "Cliente sin nombre")}</strong>
+          </div>
+          <div class="appointment-completion__meta-item">
+            <span>Servicio</span>
+            <strong>${escapeHtml(appointment.serviceName || "Servicio sin nombre")}</strong>
+          </div>
+          <div class="appointment-completion__meta-item">
+            <span>Turno</span>
+            <strong>${escapeHtml(formatDateTime(appointment.requestedStartAt))}</strong>
+          </div>
+          ${completedAt ? `
+            <div class="appointment-completion__meta-item">
+              <span>Completado</span>
+              <strong>${escapeHtml(completedAt)}</strong>
+            </div>
+          ` : ""}
+        </div>
+        <section class="appointment-completion__section">
+          <div class="appointment-completion__section-head">
+            <h4>Descuentos aplicados</h4>
+            <span>${escapeHtml(String(Array.isArray(appointment.stockAdjustmentResult) ? appointment.stockAdjustmentResult.length : 0))} registro${Array.isArray(appointment.stockAdjustmentResult) && appointment.stockAdjustmentResult.length === 1 ? "" : "s"}</span>
+          </div>
+          ${buildAppointmentCompletionCardsHtml(appointment)}
+        </section>
+        ${warnings.length ? `
+          <section class="appointment-completion__section appointment-completion__section--warnings">
+            <div class="appointment-completion__section-head">
+              <h4>Avisos</h4>
+              <span>${escapeHtml(String(warnings.length))}</span>
+            </div>
+            <div class="appointment-completion__warnings">
+              ${warnings.map((warning) => `<p>${escapeHtml(warning)}</p>`).join("")}
+            </div>
+          </section>
+        ` : ""}
+      </article>
+    </div>
   `;
 }
 
@@ -2349,7 +3337,11 @@ function buildServicesHtml(items = state.services, { emptyMessage = "Todavia no 
     return `<article class="empty-state">${escapeHtml(emptyMessage)}</article>`;
   }
 
-  return items.map((service) => `
+  return items.map((service) => {
+    const integritySummary = getServiceIntegritySummary(service);
+    const associatedCount = integritySummary.associatedCount;
+
+    return `
     <article class="stack-item">
       ${service.imageUrl ? `
         <div class="stack-item__media">
@@ -2370,17 +3362,24 @@ function buildServicesHtml(items = state.services, { emptyMessage = "Todavia no 
           <span class="tag">${service.publicVisible ? "Publico" : "Oculto"}</span>
           ${service.isSpecial ? `<span class="tag is-pending">Especial</span>` : ""}
           ${service.imageUrl ? `<span class="tag is-confirmed">Con imagen</span>` : ""}
+          <span class="tag">${associatedCount} insumo${associatedCount === 1 ? "" : "s"}</span>
+          ${integritySummary.brokenAssociationCount ? `<span class="tag is-error">${integritySummary.brokenAssociationCount} roto${integritySummary.brokenAssociationCount === 1 ? "" : "s"}</span>` : ""}
+          ${integritySummary.staleAssociationCount ? `<span class="tag is-warning">${integritySummary.staleAssociationCount} desactualizado${integritySummary.staleAssociationCount === 1 ? "" : "s"}</span>` : ""}
         </div>
       </div>
       <p>${escapeHtml(formatMoney(service.price))} - ${escapeHtml(service.durationMinutes)} min - posicion en la web ${escapeHtml(service.sortOrder || 0)}</p>
       <p>${escapeHtml(formatServiceSpecialScheduleSummary(service))}</p>
+      ${integritySummary.brokenAssociationCount ? `<p class="integrity-copy">Hay insumos asociados que ya no existen en stock. Conviene revisar este servicio.</p>` : ""}
+      ${!integritySummary.brokenAssociationCount && integritySummary.staleAssociationCount ? `<p class="integrity-copy">Hay recetas con snapshots desactualizados. Se corrigen al guardar nuevamente el servicio.</p>` : ""}
       ${showActions ? `
         <div class="stack-item__actions">
           <button class="button button-tertiary button-compact" type="button" data-action="edit-service" data-id="${escapeHtml(service.id)}">Editar</button>
+          <button class="button button-secondary button-compact" type="button" data-action="open-service-associations-for-service" data-id="${escapeHtml(service.id)}">Insumos asociados</button>
         </div>
       ` : ""}
     </article>
-  `).join("");
+  `;
+  }).join("");
 }
 
 function buildClientsHtml(items = state.clients, { emptyMessage = "Todavia no hay clientes cargados para este negocio.", showActions = true } = {}) {
@@ -2415,27 +3414,277 @@ function buildStockHtml(items = state.stock, { emptyMessage = "Todavia no hay in
 
   return items.map((item) => {
     const quantity = getInventoryQuantity(item);
+    const stockType = normalizeStockType(item.stockType);
+    const remainingInCurrentUnit = getStockRemainingInCurrentUnit(item);
     const isDeleting = state.stockUi.deletingId === item.id;
+    const isSaving = state.stockUi.savingId === item.id;
+    const isBusy = isDeleting || isSaving || state.stockUi.batchSaving;
+    const associatedServicesCount = getStockAssociationCount(item.id);
+    const draftQuantity = getStockDraftAmount(item.id);
+    const draftRemainingInCurrentUnit = getStockDraftRemaining(item.id);
+    const previewQuantity = getStockDraftPreviewQuantity(item);
+    const hasPendingDraft = hasPendingStockDraft(item);
+    const previewTagClass = getInventoryStatusTagClass(previewQuantity);
+    const saveLabel = isSaving ? "Guardando..." : "Guardar";
+    const remainingChanged = isMeasuredStockType(stockType)
+      && draftQuantity > 0
+      && draftRemainingInCurrentUnit !== remainingInCurrentUnit;
+    const adjustmentSummary = hasPendingDraft
+      ? `Cambios pendientes. Cantidad final ${previewQuantity}${isMeasuredStockType(stockType) && draftQuantity > 0 ? ` y remanente abierto ${formatStockMovementAmount(draftRemainingInCurrentUnit)} ${getStockMeasurementUnit(stockType)}.` : "."}`
+      : "Sin cambios pendientes en esta card.";
+    const remainingCopy = isMeasuredStockType(stockType)
+      ? `${remainingInCurrentUnit} ${getStockMeasurementUnit(stockType)} disponibles en la unidad abierta.`
+      : "Cada descuento manual impacta unidades completas.";
+    const needsMigration = item.inventoryNeedsMigration === true;
+    const draftRangeMax = Math.max(1, getStockUnitEquivalent(item));
+    const draftRangeValue = draftQuantity > 0
+      ? Math.max(1, Math.min(draftRangeMax, Number(draftRemainingInCurrentUnit || remainingInCurrentUnit || 1)))
+      : 0;
 
     return `
-    <article class="stack-item">
+    <article class="stack-item stock-card ${hasPendingDraft ? "has-pending" : ""}">
       <div class="stack-item__meta">
         <div>
           <strong>${escapeHtml(item.name)}</strong>
           <p>${escapeHtml(item.brand || "Sin marca")} - ${escapeHtml(item.category || "Sin categoria")}</p>
         </div>
-        <span class="tag ${getInventoryStatusTagClass(quantity)}">${escapeHtml(quantity)}</span>
+        <div class="stock-card__chips">
+          <span class="tag ${getInventoryStatusTagClass(quantity)}">${escapeHtml(quantity)} u.</span>
+          <span class="tag ${previewTagClass}">${escapeHtml(resolveStockTypeLabel(stockType))}</span>
+          <span class="tag">${associatedServicesCount} servicio${associatedServicesCount === 1 ? "" : "s"}</span>
+          ${needsMigration ? `<span class="tag is-warning">Migracion pendiente</span>` : ""}
+        </div>
       </div>
-      <p>${escapeHtml(formatMoney(item.price || 0))} - actualizado ${escapeHtml(formatDateTime(item.updatedAt))}</p>
+      <div class="stock-card__summary">
+        <p>${escapeHtml(formatMoney(item.price || 0))} - actualizado ${escapeHtml(formatDateTime(item.updatedAt))}</p>
+       
+      </div>
+      <div class="stock-adjuster">
+        <button class="button button-secondary button-compact stock-adjuster__button" type="button" data-action="stock-draft-decrement" data-id="${escapeHtml(item.id)}" ${isBusy ? "disabled" : ""}>-</button>
+        <input
+          class="stock-adjuster__input"
+          type="number"
+          min="0"
+          step="1"
+          value="${escapeHtml(draftQuantity)}"
+          data-stock-draft-input="true"
+          data-id="${escapeHtml(item.id)}"
+          aria-label="Cantidad total para ${escapeHtml(item.name)}"
+          ${isBusy ? "disabled" : ""}
+        >
+        <button class="button button-secondary button-compact stock-adjuster__button" type="button" data-action="stock-draft-increment" data-id="${escapeHtml(item.id)}" ${isBusy ? "disabled" : ""}>+</button>
+      </div>
+      ${isMeasuredStockType(stockType) ? `
+        <div class="stock-range-card ${remainingChanged ? "has-pending" : ""}">
+          <div class="stock-range-card__header">
+            <strong>Unidad abierta</strong>
+            <span>${escapeHtml(draftQuantity > 0 ? `${formatStockMovementAmount(draftRangeValue)} / ${formatStockMovementAmount(draftRangeMax)} ${getStockMeasurementUnit(stockType)}` : "Sin unidades abiertas")}</span>
+          </div>
+          ${draftQuantity > 0 ? `
+            <input
+              class="stock-range-card__input"
+              type="range"
+              min="1"
+              max="${escapeHtml(draftRangeMax)}"
+              step="0.01"
+              value="${escapeHtml(draftRangeValue)}"
+              data-stock-draft-range="true"
+              data-id="${escapeHtml(item.id)}"
+              aria-label="Remanente de la unidad abierta para ${escapeHtml(item.name)}"
+              ${isBusy ? "disabled" : ""}
+            >
+          ` : `
+            <p class="stock-range-card__empty">Cuando la cantidad sea mayor a 0, aqui puedes ajustar cuanto queda en la unidad abierta.</p>
+          `}
+        </div>
+      ` : ""}
+      <div class="stock-card__pending">
+        <span class="stock-card__pending-value ${hasPendingDraft ? "is-active" : ""}">${escapeHtml(adjustmentSummary)}</span>
+      </div>
       ${showActions ? `
         <div class="stack-item__actions">
-          <button class="button button-tertiary button-compact" type="button" data-action="edit-stock" data-id="${escapeHtml(item.id)}" ${isDeleting ? "disabled" : ""}>Editar</button>
-          <button class="button button-danger button-compact" type="button" data-action="delete-stock" data-id="${escapeHtml(item.id)}" ${isDeleting ? "disabled" : ""}>${isDeleting ? "Eliminando..." : "Eliminar"}</button>
+         <button class="button button-primary button-compact stock-save-button" type="button" data-action="save-stock-draft" data-id="${escapeHtml(item.id)}" ${!hasPendingDraft || isBusy ? "disabled" : ""}>${buildSaveButtonLabel(saveLabel, isSaving)}</button>
+          <button class="button button-tertiary button-compact" type="button" data-action="edit-stock" data-id="${escapeHtml(item.id)}" ${isBusy ? "disabled" : ""}>Editar</button>
+          <button class="button button-danger button-compact" type="button" data-action="delete-stock" data-id="${escapeHtml(item.id)}" ${isBusy ? "disabled" : ""}>${isDeleting ? "Eliminando..." : "Eliminar"}</button>
+          <button class="button button-secondary button-compact" type="button" data-action="open-stock-associations" data-id="${escapeHtml(item.id)}" ${isBusy ? "disabled" : ""}>Servicios asociados</button>
         </div>
       ` : ""}
     </article>
   `;
   }).join("");
+}
+
+function buildServiceAssociationsModalHtml() {
+  if (state.associationUi.mode !== "service") {
+    return "";
+  }
+
+  const draftEntries = getCurrentServiceAssociationDraft();
+  const missingDraftEntries = draftEntries.filter((entry) => !state.stock.some((item) => item.id === entry.stockId));
+  const filteredStockItems = getFilteredServiceAssociationStockItems();
+  const serviceName = getViewElement("service-name")?.value?.trim()
+    || state.services.find((item) => item.id === state.editor.serviceId)?.name
+    || "este servicio";
+
+  return `
+    <div class="association-overlay" role="presentation">
+      <article class="association-modal" role="dialog" aria-modal="true" aria-labelledby="service-association-title">
+        <button class="association-close" type="button" data-action="close-association-overlay" aria-label="Cerrar productos asociados">X</button>
+        <header class="association-header">
+          <div>
+            <p class="eyebrow">Productos asociados</p>
+            <h3 id="service-association-title">${escapeHtml(serviceName)}</h3>
+            <p class="association-copy">Selecciona los insumos que se consumen cuando realizas este servicio. Los cambios se guardan cuando guardas el servicio.</p>
+          </div>
+          <span class="card-chip">${draftEntries.length} asociado${draftEntries.length === 1 ? "" : "s"}</span>
+        </header>
+        ${missingDraftEntries.length ? `<p class="integrity-copy">Hay ${missingDraftEntries.length} insumo${missingDraftEntries.length === 1 ? "" : "s"} asociado${missingDraftEntries.length === 1 ? "" : "s"} que ya no existe${missingDraftEntries.length === 1 ? "" : "n"} en stock.</p>` : ""}
+
+        <section class="association-section">
+          <div class="association-section__header">
+            <div>
+              <h4>Insumos seleccionados</h4>
+              <p>Define cuanta cantidad consume este servicio de cada insumo.</p>
+            </div>
+          </div>
+          ${draftEntries.length ? `
+            <div class="association-list">
+              ${draftEntries.map((entry) => {
+                const isMissing = !state.stock.some((item) => item.id === entry.stockId);
+
+                return `
+                <article class="association-card association-card--selected ${isMissing ? "association-card--warning" : ""}">
+                  <div>
+                    <strong>${escapeHtml(entry.stockNameSnapshot)}</strong>
+                    <p>${escapeHtml(resolveStockTypeLabel(entry.stockTypeSnapshot))} - ${escapeHtml(entry.unitEquivalentSnapshot)} ${escapeHtml(getStockMeasurementUnit(entry.stockTypeSnapshot))} por unidad</p>
+                    ${isMissing ? `<p class="integrity-copy">Este insumo ya no existe en stock. Puedes quitarlo o reemplazarlo antes de guardar.</p>` : ""}
+                  </div>
+                  <div class="association-card__actions">
+                    ${isMissing ? `<span class="tag is-error">No existe en stock</span>` : ""}
+                    <label class="association-amount-field">
+                      <span>Cantidad por servicio</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value="${escapeHtml(entry.amountPerService)}"
+                        data-service-associated-amount="true"
+                        data-id="${escapeHtml(entry.stockId)}"
+                      >
+                    </label>
+                    <button class="button button-danger button-compact" type="button" data-action="remove-service-association" data-id="${escapeHtml(entry.stockId)}">Quitar</button>
+                  </div>
+                </article>
+              `;
+              }).join("")}
+            </div>
+          ` : `<p class="association-empty">Todavia no agregaste insumos para este servicio.</p>`}
+        </section>
+
+        <section class="association-section">
+          <div class="association-section__header">
+            <div>
+              <h4>Buscar insumos</h4>
+              <p>Agrega insumos existentes de tu stock profesional.</p>
+            </div>
+          </div>
+          <label class="inventory-search-bar">
+            <span class="visually-hidden">Buscar insumos por nombre</span>
+            <input id="service-associated-stock-search" type="search" value="${escapeHtml(state.associationUi.serviceStockSearchQuery)}" placeholder="Buscar insumos por nombre, marca o categoria">
+          </label>
+          ${filteredStockItems.length ? `
+            <div class="association-list">
+              ${filteredStockItems.map((item) => {
+                const selectedEntry = draftEntries.find((entry) => entry.stockId === item.id);
+
+                return `
+                  <article class="association-card">
+                    <div>
+                      <strong>${escapeHtml(item.name)}</strong>
+                      <p>${escapeHtml(item.brand || "Sin marca")} - ${escapeHtml(resolveStockTypeLabel(item.stockType))} - ${escapeHtml(formatStockEquivalent(item))}</p>
+                    </div>
+                    ${selectedEntry ? `
+                      <span class="tag is-confirmed">Ya asociado</span>
+                    ` : `
+                      <button class="button button-primary button-compact" type="button" data-action="add-service-association" data-id="${escapeHtml(item.id)}">Agregar</button>
+                    `}
+                  </article>
+                `;
+              }).join("")}
+            </div>
+          ` : `<p class="association-empty">No encontramos insumos para esta busqueda.</p>`}
+        </section>
+
+        <footer class="association-footer">
+          <button class="button button-secondary" type="button" data-action="close-association-overlay">Cerrar</button>
+          <button class="button button-primary" type="button" data-action="confirm-service-associations">Listo</button>
+        </footer>
+      </article>
+    </div>
+  `;
+}
+
+function buildStockAssociationsModalHtml() {
+  if (state.associationUi.mode !== "stock") {
+    return "";
+  }
+
+  const stockItem = getCurrentStockAssociationTarget();
+
+  if (!stockItem) {
+    return "";
+  }
+
+  const filteredServices = getFilteredStockAssociationServices(stockItem.id);
+  const totalAssociatedServices = getStockAssociationCount(stockItem.id);
+
+  return `
+    <div class="association-overlay" role="presentation">
+      <article class="association-modal association-modal--narrow" role="dialog" aria-modal="true" aria-labelledby="stock-association-title">
+        <button class="association-close" type="button" data-action="close-association-overlay" aria-label="Cerrar servicios asociados">X</button>
+        <header class="association-header">
+          <div>
+            <p class="eyebrow">Servicios asociados</p>
+            <h3 id="stock-association-title">${escapeHtml(stockItem.name || "Insumo")}</h3>
+            <p class="association-copy">Vista inversa de los servicios que usan este insumo. La relacion se guarda dentro de cada servicio.</p>
+          </div>
+          <span class="card-chip">${totalAssociatedServices} servicio${totalAssociatedServices === 1 ? "" : "s"}</span>
+        </header>
+
+        <section class="association-section">
+          <label class="inventory-search-bar">
+            <span class="visually-hidden">Buscar servicios asociados</span>
+            <input id="stock-associated-service-search" type="search" value="${escapeHtml(state.associationUi.stockServiceSearchQuery)}" placeholder="Buscar servicios por nombre o descripcion">
+          </label>
+          ${filteredServices.length ? `
+            <div class="association-list">
+              ${filteredServices.map((service) => {
+                const associationEntry = normalizeServiceAssociatedStock(service.associatedStock || [], []).find((entry) => entry.stockId === stockItem.id);
+                const amountCopy = associationEntry
+                  ? `${associationEntry.amountPerService} ${getStockMeasurementUnit(associationEntry.stockTypeSnapshot || stockItem.stockType)} por servicio`
+                  : "Asociacion sin detalle";
+
+                return `
+                  <article class="association-card">
+                    <div>
+                      <strong>${escapeHtml(service.name || "Servicio")}</strong>
+                      <p>${escapeHtml(service.description || "Sin descripcion publica.")}</p>
+                      <p>${escapeHtml(amountCopy)}</p>
+                    </div>
+                    <button class="button button-secondary button-compact" type="button" data-action="open-associated-service" data-id="${escapeHtml(service.id)}">Abrir servicio</button>
+                  </article>
+                `;
+              }).join("")}
+            </div>
+          ` : `<p class="association-empty">No hay servicios asociados para esta busqueda.</p>`}
+        </section>
+
+        <footer class="association-footer">
+          <button class="button button-secondary" type="button" data-action="close-association-overlay">Cerrar</button>
+        </footer>
+      </article>
+    </div>
+  `;
 }
 
 function buildProductsHtml(items = state.products, { emptyMessage = "Todavia no hay productos cargados para venta.", showActions = true } = {}) {
@@ -2573,12 +3822,15 @@ function renderTurnosMarkup() {
           <div class="surface-panel__chips">
             <span class="card-chip" id="appointments-week-range">Semana actual</span>
             <span class="card-chip" id="appointments-week-count">${escapeHtml(state.appointments.length)} turnos</span>
+            <button class="button button-secondary button-compact" type="button" data-action="appointment-open-manual-register">Registrar atencion/servicio</button>
           </div>
         </div>
         <div class="professional-filter" id="appointments-professional-filter"></div>
         <div id="appointments-week-board"></div>
       </article>
       <div id="appointment-detail-root"></div>
+      <div id="appointment-manual-root"></div>
+      <div id="appointment-completion-root"></div>
     </section>
   `;
 }
@@ -2668,6 +3920,7 @@ function renderServicesMarkup() {
 
             <div class="form-toolbar">
               <button class="button button-primary" id="service-submit" type="submit">Guardar servicio</button>
+              <button class="button button-secondary" id="service-associations-trigger" type="button">Productos asociados</button>
               <button class="button button-secondary" id="service-reset" type="button">Cancelar edicion</button>
               <p class="status-message" id="service-message" aria-live="polite"></p>
             </div>
@@ -2685,6 +3938,7 @@ function renderServicesMarkup() {
           <div class="stack-list" id="services-list"></div>
         </article>
       </section>
+      <div id="service-association-root"></div>
     </section>
   `;
 }
@@ -2829,7 +4083,7 @@ function renderStockMarkup() {
       ${renderViewHero({
         eyebrow: "Stock",
         title: "Stock del negocio.",
-        description: "Controla cantidades, precios de referencia, marcas y categorias.",
+        description: "Controla cantidades, tipos de stock y equivalentes por unidad para cada insumo.",
         chip: "Inventario"
       })}
       <section class="section-grid section-grid--split">
@@ -2854,6 +4108,8 @@ function renderStockMarkup() {
                 <input id="stock-quantity" type="number" min="0" step="1" required placeholder="10">
               </label>
 
+                     
+
               <label>
                 <span>Precio</span>
                 <input id="stock-price" type="number" min="0" step="1" placeholder="4500">
@@ -2868,10 +4124,29 @@ function renderStockMarkup() {
                 <span>Categoria</span>
                 <input id="stock-category" type="text" placeholder="Ej. coloracion, esmaltes, depilacion">
               </label>
+
+              <label>
+                <span>Tipo de stock</span>
+                <select id="stock-type">
+                  ${STOCK_TYPE_OPTIONS.map((option) => `
+                    <option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>
+                  `).join("")}
+                </select>
+              </label>
+
+
+              <label>
+                <span id="stock-unit-equivalent-label">Equivalente por unidad</span>
+                <input id="stock-unit-equivalent" type="number" min="0.01" step="0.01" placeholder="Ej. 500">
+                <small class="field-hint" id="stock-unit-equivalent-help">Si el insumo se controla por gramos o mililitros, indica cuanto contiene cada unidad.</small>
+              </label>
+
+
             </div>
 
             <div class="form-toolbar">
-              <button class="button button-primary" id="stock-submit" type="submit">Guardar stock</button>
+              <button class="button button-primary" id="stock-submit" type="submit">${buildSaveButtonLabel("Guardar stock")}</button>
+              <button class="button button-secondary" id="stock-associations-trigger" type="button">Servicios asociados</button>
               <button class="button button-secondary" id="stock-reset" type="button">Cancelar edicion</button>
               <p class="status-message" id="stock-message" aria-live="polite"></p>
             </div>
@@ -2884,7 +4159,7 @@ function renderStockMarkup() {
               <p class="eyebrow">Inventario</p>
               <h3>Insumos y productos del negocio</h3>
             </div>
-            <span class="card-chip">Lista</span>
+            <span class="card-chip" id="stock-pending-count">Lista</span>
           </div>
           <div class="metrics-grid inventory-summary-grid" id="stock-summary"></div>
           <label class="inventory-search-bar">
@@ -2893,8 +4168,10 @@ function renderStockMarkup() {
           </label>
           <p class="inventory-search-feedback" id="stock-search-feedback" aria-live="polite"></p>
           <div class="stack-list" id="stock-list"></div>
+          <button class="floating-stock-save" id="stock-save-all-button" type="button" hidden>${buildSaveButtonLabel("Guardar todo")}</button>
         </article>
       </section>
+      <div id="stock-association-root"></div>
     </section>
   `;
 }
@@ -3283,6 +4560,16 @@ function renderSettingsMarkup() {
                 <input id="tenant-whatsapp-phone" type="text" placeholder="54 9 11 ...">
               </label>
 
+              <label>
+                <span>Direcci&oacute;n del local</span>
+                <input id="tenant-address" type="text" placeholder="Ej. Av. Corrientes 1234, CABA">
+              </label>
+
+              <label class="field-wide">
+                <span>Enlace de Google Maps</span>
+                <input id="tenant-google-maps-url" type="url" placeholder="https://maps.google.com/...">
+              </label>
+
               <label class="field-wide">
                 <span>Mensaje inicial de WhatsApp</span>
                 <textarea id="tenant-whatsapp-message" rows="3" placeholder="Hola, quiero reservar un turno."></textarea>
@@ -3540,6 +4827,8 @@ function refreshCurrentViewData() {
       const professionalFilter = getViewElement("appointments-professional-filter");
       const weekBoard = getViewElement("appointments-week-board");
       const appointmentDetailRoot = getViewElement("appointment-detail-root");
+      const appointmentManualRoot = getViewElement("appointment-manual-root");
+      const appointmentCompletionRoot = getViewElement("appointment-completion-root");
       const weekModel = buildTurnosWeekModel();
 
       if (weekRange) {
@@ -3562,14 +4851,27 @@ function refreshCurrentViewData() {
         appointmentDetailRoot.innerHTML = buildAppointmentDetailModalHtml();
       }
 
+      if (appointmentManualRoot) {
+        appointmentManualRoot.innerHTML = buildManualAppointmentOverlayHtml();
+      }
+
+      if (appointmentCompletionRoot) {
+        appointmentCompletionRoot.innerHTML = buildAppointmentCompletionOverlayHtml();
+      }
+
       syncTurnosWeekFocus();
       break;
     }
     case "servicios": {
       const servicesList = getViewElement("services-list");
+      const serviceAssociationRoot = getViewElement("service-association-root");
       if (servicesList) {
         servicesList.innerHTML = buildServicesHtml();
       }
+      if (serviceAssociationRoot) {
+        serviceAssociationRoot.innerHTML = buildServiceAssociationsModalHtml();
+      }
+      syncServiceAssociationTriggerButton();
       break;
     }
     case "clientes": {
@@ -3614,7 +4916,11 @@ function refreshCurrentViewData() {
       const stockSummary = getViewElement("stock-summary");
       const stockSearchInput = getViewElement("stock-search-input");
       const stockSearchFeedback = getViewElement("stock-search-feedback");
+      const stockSaveAllButton = getViewElement("stock-save-all-button");
+      const stockPendingCount = getViewElement("stock-pending-count");
+      const stockAssociationRoot = getViewElement("stock-association-root");
       const filteredStockItems = getFilteredStockItems();
+      const pendingDraftIds = getPendingStockDraftIds();
 
       if (stockList) {
         stockList.innerHTML = buildStockHtml(filteredStockItems, {
@@ -3641,6 +4947,27 @@ function refreshCurrentViewData() {
           "items"
         );
       }
+
+      if (stockPendingCount) {
+        stockPendingCount.textContent = pendingDraftIds.length
+          ? `${pendingDraftIds.length} cambio${pendingDraftIds.length === 1 ? "" : "s"} pendiente${pendingDraftIds.length === 1 ? "" : "s"}`
+          : "Lista";
+      }
+
+      if (stockSaveAllButton) {
+        stockSaveAllButton.hidden = pendingDraftIds.length === 0;
+        stockSaveAllButton.disabled = state.stockUi.batchSaving;
+        stockSaveAllButton.innerHTML = buildSaveButtonLabel(
+          state.stockUi.batchSaving ? "Guardando todo..." : "Guardar todo",
+          state.stockUi.batchSaving
+        );
+      }
+
+      if (stockAssociationRoot) {
+        stockAssociationRoot.innerHTML = buildStockAssociationsModalHtml();
+      }
+
+      syncStockAssociationTriggerButton();
 
       break;
     }
@@ -3827,9 +5154,24 @@ function populateServiceForm() {
   renderServiceSpecialScheduleEditor(service?.specialSchedule || []);
   syncServiceSpecialFieldsVisibility();
   servicePublicVisibleInput.checked = service ? service.publicVisible !== false : true;
+  state.editor.serviceAssociatedStock = normalizeServiceAssociatedStock(service?.associatedStock || []);
   serviceFormTitle.textContent = service ? `Editando ${service.name}` : "Nuevo servicio";
   serviceSubmit.textContent = service ? "Actualizar servicio" : "Guardar servicio";
+  syncServiceAssociationTriggerButton();
   applyMessageToElement(getViewElement("service-message"), state.messages.service);
+}
+
+function syncServiceAssociationTriggerButton() {
+  const triggerButton = getViewElement("service-associations-trigger");
+
+  if (!triggerButton) {
+    return;
+  }
+
+  const associationCount = getCurrentServiceAssociationCount();
+  triggerButton.textContent = associationCount
+    ? `Productos asociados (${associationCount})`
+    : "Productos asociados";
 }
 
 function populateClientForm() {
@@ -3880,25 +5222,94 @@ function populateStockForm() {
   const stockIdInput = getViewElement("stock-id");
   const stockNameInput = getViewElement("stock-name");
   const stockQuantityInput = getViewElement("stock-quantity");
+  const stockTypeInput = getViewElement("stock-type");
+  const stockUnitEquivalentInput = getViewElement("stock-unit-equivalent");
   const stockPriceInput = getViewElement("stock-price");
   const stockBrandInput = getViewElement("stock-brand");
   const stockCategoryInput = getViewElement("stock-category");
   const stockFormTitle = getViewElement("stock-form-title");
   const stockSubmit = getViewElement("stock-submit");
 
-  if (!stockIdInput || !stockNameInput || !stockQuantityInput || !stockPriceInput || !stockBrandInput || !stockCategoryInput || !stockFormTitle || !stockSubmit) {
+  if (!stockIdInput || !stockNameInput || !stockQuantityInput || !stockTypeInput || !stockUnitEquivalentInput || !stockPriceInput || !stockBrandInput || !stockCategoryInput || !stockFormTitle || !stockSubmit) {
     return;
   }
 
   stockIdInput.value = item?.id || "";
   stockNameInput.value = item?.name || "";
   stockQuantityInput.value = item ? Number(item.quantity || 0) : "";
+  stockTypeInput.value = normalizeStockType(item?.stockType);
+  stockUnitEquivalentInput.value = item ? getStockUnitEquivalent(item) : "1";
   stockPriceInput.value = item ? Number(item.price || 0) : "";
   stockBrandInput.value = item?.brand || "";
   stockCategoryInput.value = item?.category || "";
   stockFormTitle.textContent = item ? `Editando ${item.name}` : "Nuevo insumo";
-  stockSubmit.textContent = item ? "Actualizar stock" : "Guardar stock";
+  stockSubmit.innerHTML = buildSaveButtonLabel(
+    state.stockUi.formSaving
+      ? (item ? "Actualizando..." : "Guardando...")
+      : (item ? "Actualizar stock" : "Guardar stock"),
+    state.stockUi.formSaving
+  );
+  stockSubmit.disabled = state.stockUi.formSaving;
+  syncStockAssociationTriggerButton();
+  syncStockFormTypeFields();
   applyMessageToElement(getViewElement("stock-message"), state.messages.stock);
+}
+
+function syncStockAssociationTriggerButton() {
+  const triggerButton = getViewElement("stock-associations-trigger");
+  const currentItem = state.stock.find((entry) => entry.id === state.editor.stockId);
+
+  if (!triggerButton) {
+    return;
+  }
+
+  if (!currentItem) {
+    triggerButton.textContent = "Servicios asociados";
+    triggerButton.disabled = true;
+    return;
+  }
+
+  const associatedServicesCount = getStockAssociationCount(currentItem.id);
+  triggerButton.textContent = associatedServicesCount
+    ? `Servicios asociados (${associatedServicesCount})`
+    : "Servicios asociados";
+  triggerButton.disabled = false;
+}
+
+function syncStockFormTypeFields() {
+  const stockTypeInput = getViewElement("stock-type");
+  const stockUnitEquivalentInput = getViewElement("stock-unit-equivalent");
+  const stockUnitEquivalentLabel = getViewElement("stock-unit-equivalent-label");
+  const stockUnitEquivalentHelp = getViewElement("stock-unit-equivalent-help");
+
+  if (!stockTypeInput || !stockUnitEquivalentInput || !stockUnitEquivalentLabel || !stockUnitEquivalentHelp) {
+    return;
+  }
+
+  const stockType = normalizeStockType(stockTypeInput.value);
+
+  if (!isMeasuredStockType(stockType)) {
+    stockUnitEquivalentLabel.textContent = "Equivalente por unidad";
+    stockUnitEquivalentInput.value = "1";
+    stockUnitEquivalentInput.disabled = true;
+    stockUnitEquivalentInput.placeholder = "1";
+    stockUnitEquivalentHelp.textContent = "Para insumos por unidad usamos 1 como equivalente base.";
+    return;
+  }
+
+  stockUnitEquivalentLabel.textContent = stockType === "gramos"
+    ? "Gramos por unidad"
+    : "Mililitros por unidad";
+  stockUnitEquivalentInput.disabled = false;
+  stockUnitEquivalentInput.placeholder = stockType === "gramos" ? "Ej. 500" : "Ej. 250";
+
+  if (!normalizePositiveNumber(stockUnitEquivalentInput.value, 0)) {
+    stockUnitEquivalentInput.value = "";
+  }
+
+  stockUnitEquivalentHelp.textContent = stockType === "gramos"
+    ? "Indica cuantos gramos contiene cada unidad del insumo."
+    : "Indica cuantos mililitros contiene cada unidad del insumo.";
 }
 
 function populateProductForm() {
@@ -4010,10 +5421,12 @@ function populateTenantSettingsForm() {
   const tenantTimezoneInput = getViewElement("tenant-timezone");
   const tenantWhatsAppPhoneInput = getViewElement("tenant-whatsapp-phone");
   const tenantWhatsAppMessageInput = getViewElement("tenant-whatsapp-message");
+  const tenantAddressInput = getViewElement("tenant-address");
+  const tenantGoogleMapsUrlInput = getViewElement("tenant-google-maps-url");
   const tenantPublicEnabledInput = getViewElement("tenant-public-enabled");
   const tenantAdminEnabledInput = getViewElement("tenant-admin-enabled");
 
-  if (!tenantNameInput || !tenantBusinessNameInput || !tenantCustomDomainInput || !tenantTimezoneInput || !tenantWhatsAppPhoneInput || !tenantWhatsAppMessageInput || !tenantPublicEnabledInput || !tenantAdminEnabledInput) {
+  if (!tenantNameInput || !tenantBusinessNameInput || !tenantCustomDomainInput || !tenantTimezoneInput || !tenantWhatsAppPhoneInput || !tenantWhatsAppMessageInput || !tenantAddressInput || !tenantGoogleMapsUrlInput || !tenantPublicEnabledInput || !tenantAdminEnabledInput) {
     return;
   }
 
@@ -4023,6 +5436,8 @@ function populateTenantSettingsForm() {
   tenantTimezoneInput.value = state.tenantData?.timezone || "America/Argentina/Buenos_Aires";
   tenantWhatsAppPhoneInput.value = state.tenantData?.whatsAppPhone || "";
   tenantWhatsAppMessageInput.value = state.tenantData?.whatsAppMessage || "";
+  tenantAddressInput.value = state.tenantData?.address || "";
+  tenantGoogleMapsUrlInput.value = state.tenantData?.googleMapsUrl || "";
   tenantPublicEnabledInput.checked = state.tenantData?.publicEnabled !== false;
   tenantAdminEnabledInput.checked = state.tenantData?.adminEnabled !== false;
   applyMessageToElement(getViewElement("tenant-settings-message"), state.messages.settings);
@@ -4049,16 +5464,18 @@ function populateTenantRoleForm() {
 function clearBusinessData() {
   clearToastDismissTimer("auth");
   clearToastDismissTimer("profile");
+  clearActionToast();
   state.services = [];
   state.appointments = [];
   state.clients = [];
   state.stock = [];
   state.products = [];
   state.salonMedia = [];
-  state.stockUi = createEmptyInventoryUiState();
+  state.stockUi = createEmptyStockUiState();
   state.productUi = createEmptyInventoryUiState();
   state.salonUi = createEmptySalonUiState();
   state.appointmentUi = createEmptyAppointmentUiState();
+  state.associationUi = createEmptyAssociationUiState();
   state.clientUi = createEmptyClientUiState();
   state.adminAccess = createEmptyAdminAccessState();
   state.settingsUi = createEmptySettingsUiState();
@@ -4085,9 +5502,14 @@ function clearSubscriptions() {
 
 function resetServiceEditor({ preserveMessage = false } = {}) {
   state.editor.serviceId = "";
+  state.editor.serviceAssociatedStock = [];
 
   if (!preserveMessage) {
     clearScopedMessage("service");
+  }
+
+  if (state.associationUi.mode === "service") {
+    closeAssociationOverlay();
   }
 
   if (state.activeView === "servicios") {
@@ -4113,6 +5535,10 @@ function resetStockEditor({ preserveMessage = false } = {}) {
 
   if (!preserveMessage) {
     clearScopedMessage("stock");
+  }
+
+  if (state.associationUi.mode === "stock") {
+    closeAssociationOverlay();
   }
 
   if (state.activeView === "stock") {
@@ -4424,7 +5850,7 @@ function startRealtimeSubscriptions(adminId) {
 
   state.unsubscribers.push(
     onSnapshot(servicesQuery, (snapshot) => {
-      state.services = snapshot.docs.map((documentSnapshot) => ({
+      state.services = snapshot.docs.map((documentSnapshot) => normalizeServiceItem({
         id: documentSnapshot.id,
         ...documentSnapshot.data()
       }));
@@ -4439,17 +5865,21 @@ function startRealtimeSubscriptions(adminId) {
         return {
           id: documentSnapshot.id,
           adminId: data.adminId || "",
+          serviceId: data.serviceId || "",
           serviceName: data.serviceNameSnapshot || data.serviceName || "Servicio",
           serviceArea: data.serviceAreaSnapshot || data.serviceArea || "",
           clientName: data.clientSnapshot?.fullName || data.clientName || "Cliente",
           clientPhone: data.clientSnapshot?.phone || data.clientPhone || "",
           clientEmail: data.clientSnapshot?.email || data.clientEmail || "",
           requestedStartAt: data.requestedStartAt,
+          completedAt: data.completedAt || null,
           estimatedDurationMinutes: Number(data.estimatedDurationMinutes || 0),
           status: data.status || "pending",
           source: data.source || "panel",
           notes: data.notes || "",
-          professionalName: data.adminDisplayName || data.professionalName || ""
+          professionalName: data.adminDisplayName || data.professionalName || "",
+          stockAdjustmentResult: Array.isArray(data.stockAdjustmentResult) ? data.stockAdjustmentResult : [],
+          stockAdjustmentWarnings: Array.isArray(data.stockAdjustmentWarnings) ? data.stockAdjustmentWarnings : []
         };
       });
       refreshCurrentViewData();
@@ -4468,10 +5898,11 @@ function startRealtimeSubscriptions(adminId) {
 
   state.unsubscribers.push(
     onSnapshot(stockQuery, (snapshot) => {
-      state.stock = snapshot.docs.map((documentSnapshot) => ({
+      state.stock = snapshot.docs.map((documentSnapshot) => normalizeStockItem({
         id: documentSnapshot.id,
         ...documentSnapshot.data()
       }));
+      pruneStockDrafts();
       refreshCurrentViewData();
     }, (error) => reportRealtimeLoadError("stock", "el stock", error))
   );
@@ -4517,7 +5948,28 @@ function activateView(viewId, forceRender = false) {
 
   if (nextView !== "turnos") {
     state.appointmentUi.detailAppointmentId = "";
+    state.appointmentUi.completionAppointmentId = "";
     state.appointmentUi.detailFeedback = "";
+    state.appointmentUi.manualRegisterOpen = false;
+    state.appointmentUi.manualRegisterSaving = false;
+    state.appointmentUi.manualServiceSearchQuery = "";
+    state.appointmentUi.manualSelectedServiceId = "";
+    state.appointmentUi.manualDate = "";
+    state.appointmentUi.manualTime = "";
+    state.appointmentUi.manualClientName = "";
+    state.appointmentUi.manualNotes = "";
+    state.appointmentUi.manualFeedback = "";
+  }
+
+  const shouldCloseAssociationOverlay = state.associationUi.mode
+    && (
+      !["servicios", "stock"].includes(nextView)
+      || (nextView === "servicios" && state.associationUi.mode !== "service")
+      || (nextView === "stock" && state.associationUi.mode !== "stock")
+    );
+
+  if (shouldCloseAssociationOverlay) {
+    state.associationUi = createEmptyAssociationUiState();
   }
 
   state.activeView = nextView;
@@ -4575,6 +6027,7 @@ async function saveService(event) {
     durationMinutes: Number(serviceDurationInput.value),
     isSpecial: serviceIsSpecialInput?.checked === true,
     specialSchedule,
+    associatedStock: getCurrentServiceAssociationDraft(),
     publicVisible: servicePublicVisibleInput.checked,
     sortOrder: Number(serviceSortOrderInput.value || state.services.length + 1),
     updatedAt: serverTimestamp()
@@ -4772,58 +6225,283 @@ async function deleteClient(clientId) {
   }
 }
 
+function updateStockDraftAmount(stockId, value) {
+  const item = state.stock.find((entry) => entry.id === stockId);
+
+  if (!item) {
+    return;
+  }
+
+  const currentDraft = getStockDraft(stockId);
+  setStockDraft(stockId, {
+    ...currentDraft,
+    quantity: Math.max(0, Math.floor(Number(value) || 0))
+  });
+  refreshCurrentViewData();
+}
+
+function updateStockDraftRemaining(stockId, value) {
+  const item = state.stock.find((entry) => entry.id === stockId);
+
+  if (!item || !isMeasuredStockType(normalizeStockType(item.stockType))) {
+    return;
+  }
+
+  const currentDraft = getStockDraft(stockId);
+  setStockDraft(stockId, {
+    ...currentDraft,
+    remainingInCurrentUnit: currentDraft.quantity <= 0
+      ? 0
+      : Math.round((Math.max(1, Math.min(getStockUnitEquivalent(item), Number(value) || getStockRemainingInCurrentUnit(item)))) * 100) / 100
+  });
+  refreshCurrentViewData();
+}
+
+function applyStockDraftDelta(stockId, direction) {
+  const item = state.stock.find((entry) => entry.id === stockId);
+
+  if (!item || state.stockUi.batchSaving || state.stockUi.savingId === stockId || state.stockUi.deletingId === stockId) {
+    return;
+  }
+
+  const currentDraft = getStockDraft(stockId);
+  const targetQuantity = Math.max(0, currentDraft.quantity + direction);
+
+  setStockDraft(stockId, {
+    ...currentDraft,
+    quantity: targetQuantity,
+    remainingInCurrentUnit: targetQuantity <= 0
+      ? 0
+      : (isMeasuredStockType(normalizeStockType(item.stockType))
+        ? Math.max(1, currentDraft.remainingInCurrentUnit || getStockRemainingInCurrentUnit(item))
+        : 1)
+  });
+  refreshCurrentViewData();
+}
+
+async function persistStockDraftChange(item, nextQuantity, nextRemainingInCurrentUnit = getStockRemainingInCurrentUnit(item)) {
+  const payload = {
+    tenantId: getTenantId(),
+    adminId: item.adminId || state.user.uid,
+    name: item.name || "",
+    brand: item.brand || "",
+    category: item.category || "",
+    price: Number(item.price || 0),
+    ...buildStockInventoryFields({
+      quantity: nextQuantity,
+      stockType: item.stockType,
+      unitEquivalent: item.unitEquivalent,
+      remainingInCurrentUnit: nextRemainingInCurrentUnit,
+      previousItem: item
+    }),
+    updatedAt: serverTimestamp()
+  };
+
+  await setDoc(tenantDocRef("stock", item.id), payload, { merge: true });
+}
+
+async function saveStockDraft(stockId) {
+  if (!hasPanelAccess()) {
+    setScopedMessage("stock", "Inicia sesion antes de guardar cambios de stock.", "error");
+    showActionToast("Inicia sesion antes de guardar cambios de stock.", "error");
+    return;
+  }
+
+  const item = state.stock.find((entry) => entry.id === stockId);
+  const draft = getStockDraft(stockId);
+
+  if (!item || !hasPendingStockDraft(item) || state.stockUi.batchSaving || state.stockUi.savingId === stockId) {
+    return;
+  }
+
+  const nextQuantity = draft.quantity;
+  state.stockUi.savingId = stockId;
+  refreshCurrentViewData();
+
+  try {
+    await persistStockDraftChange(item, nextQuantity, draft.remainingInCurrentUnit);
+    clearStockDraft(stockId);
+    setScopedMessage("stock", `Se guardo el cambio de ${item.name || "este insumo"}.`, "success");
+    showActionToast(`Se guardo el cambio de ${item.name || "este insumo"}.`, "success");
+  } catch (error) {
+    console.error("[admin:stock] draft save failed", error);
+    setScopedMessage("stock", `No se pudo guardar ${item.name || "este insumo"}.`, "error");
+    showActionToast(`No se pudo guardar ${item.name || "este insumo"}.`, "error");
+  } finally {
+    if (state.stockUi.savingId === stockId) {
+      state.stockUi.savingId = "";
+    }
+
+    refreshCurrentViewData();
+  }
+}
+
+async function saveAllStockDrafts() {
+  if (!hasPanelAccess()) {
+    setScopedMessage("stock", "Inicia sesion antes de guardar cambios de stock.", "error");
+    showActionToast("Inicia sesion antes de guardar cambios de stock.", "error");
+    return;
+  }
+
+  const draftIds = getPendingStockDraftIds();
+
+  if (!draftIds.length || state.stockUi.batchSaving) {
+    return;
+  }
+
+  state.stockUi.batchSaving = true;
+  refreshCurrentViewData();
+
+  const results = await Promise.allSettled(draftIds.map(async (stockId) => {
+    const item = state.stock.find((entry) => entry.id === stockId);
+
+    if (!item) {
+      throw new Error("stock-item-not-found");
+    }
+
+    const draft = getStockDraft(stockId);
+    await persistStockDraftChange(item, draft.quantity, draft.remainingInCurrentUnit);
+    return stockId;
+  }));
+
+  const successfulIds = [];
+  const failedIds = [];
+
+  results.forEach((result, index) => {
+    const stockId = draftIds[index];
+
+    if (result.status === "fulfilled") {
+      successfulIds.push(stockId);
+      clearStockDraft(stockId);
+      return;
+    }
+
+    failedIds.push(stockId);
+    console.error("[admin:stock] batch save failed", stockId, result.reason);
+  });
+
+  state.stockUi.batchSaving = false;
+
+  if (successfulIds.length && !failedIds.length) {
+    const message = `Se guardaron ${successfulIds.length} cambio${successfulIds.length === 1 ? "" : "s"} de stock.`;
+    setScopedMessage("stock", message, "success");
+    showActionToast(message, "success");
+  } else if (successfulIds.length && failedIds.length) {
+    const message = `Se guardaron ${successfulIds.length} cambios, pero ${failedIds.length} quedaron pendientes.`;
+    setScopedMessage("stock", message, "warning");
+    showActionToast(message, "warning");
+  } else {
+    setScopedMessage("stock", "No se pudieron guardar los cambios pendientes.", "error");
+    showActionToast("No se pudieron guardar los cambios pendientes.", "error");
+  }
+
+  refreshCurrentViewData();
+}
+
 async function saveStock(event) {
   event.preventDefault();
 
   if (!hasPanelAccess()) {
     setScopedMessage("stock", "Inicia sesion antes de guardar stock.", "error");
+    showActionToast("Inicia sesion antes de guardar stock.", "error");
     return;
   }
 
   const stockNameInput = getViewElement("stock-name");
   const stockQuantityInput = getViewElement("stock-quantity");
+  const stockTypeInput = getViewElement("stock-type");
+  const stockUnitEquivalentInput = getViewElement("stock-unit-equivalent");
   const stockPriceInput = getViewElement("stock-price");
   const stockBrandInput = getViewElement("stock-brand");
   const stockCategoryInput = getViewElement("stock-category");
+  const editingItem = state.stock.find((entry) => entry.id === state.editor.stockId) || null;
+
+  if (!stockNameInput || !stockQuantityInput || !stockTypeInput || !stockUnitEquivalentInput || !stockPriceInput || !stockBrandInput || !stockCategoryInput || state.stockUi.formSaving) {
+    return;
+  }
+
+  const stockType = normalizeStockType(stockTypeInput.value);
+
+  if (isMeasuredStockType(stockType) && !normalizePositiveNumber(stockUnitEquivalentInput.value, 0)) {
+    setScopedMessage("stock", "Ingresa el equivalente por unidad antes de guardar este insumo.", "error");
+    showActionToast("Falta el equivalente por unidad.", "error");
+    stockUnitEquivalentInput.focus();
+    return;
+  }
+
+  const inventoryFields = buildStockInventoryFields({
+    quantity: stockQuantityInput.value,
+    stockType,
+    unitEquivalent: stockUnitEquivalentInput.value,
+    previousItem: editingItem,
+    forceResetRemaining: editingItem
+      ? normalizeStockType(editingItem.stockType) !== stockType || getStockUnitEquivalent(editingItem) !== normalizePositiveNumber(stockUnitEquivalentInput.value, 1)
+      : false
+  });
 
   const payload = {
     tenantId: getTenantId(),
     adminId: state.user.uid,
     name: stockNameInput.value.trim(),
-    quantity: Number(stockQuantityInput.value),
+    ...inventoryFields,
     price: Number(stockPriceInput.value || 0),
     brand: stockBrandInput.value.trim(),
     category: stockCategoryInput.value.trim(),
     updatedAt: serverTimestamp()
   };
 
+  state.stockUi.formSaving = true;
+  populateStockForm();
+
   try {
     if (state.editor.stockId) {
       await setDoc(tenantDocRef("stock", state.editor.stockId), payload, { merge: true });
-      setScopedMessage("stock", "Producto actualizado.", "success");
+      clearStockDraft(state.editor.stockId);
+      setScopedMessage("stock", "Insumo actualizado.", "success");
+      showActionToast("Insumo actualizado.", "success");
     } else {
       await addDoc(tenantCollectionRef("stock"), {
         ...payload,
         createdAt: serverTimestamp()
       });
-      setScopedMessage("stock", "Producto creado.", "success");
+      setScopedMessage("stock", "Insumo creado.", "success");
+      showActionToast("Insumo creado.", "success");
     }
 
     resetStockEditor({ preserveMessage: true });
   } catch (error) {
+    console.error("[admin:stock] save failed", error);
     setScopedMessage("stock", "No se pudo guardar el stock. Revisa los datos e intenta de nuevo.", "error");
+    showActionToast("No se pudo guardar el stock.", "error");
+  } finally {
+    state.stockUi.formSaving = false;
+    if (state.activeView === "stock") {
+      populateStockForm();
+      refreshCurrentViewData();
+    }
   }
 }
 
 async function deleteStock(stockId) {
   if (!hasPanelAccess()) {
     setScopedMessage("stock", "Inicia sesion antes de eliminar stock.", "error");
+    showActionToast("Inicia sesion antes de eliminar stock.", "error");
     return;
   }
 
   const item = state.stock.find((entry) => entry.id === stockId);
+  const associatedServices = getStockAssociatedServices(stockId);
 
-  if (!item || state.stockUi.deletingId === stockId) {
+  if (!item || state.stockUi.deletingId === stockId || state.stockUi.batchSaving || state.stockUi.savingId === stockId) {
+    return;
+  }
+
+  if (associatedServices.length) {
+    const blockedMessage = `${item.name || "Este insumo"} esta asociado a ${associatedServices.length} servicio${associatedServices.length === 1 ? "" : "s"}. Quita esas asociaciones antes de eliminarlo.`;
+    setScopedMessage("stock", blockedMessage, "warning");
+    showActionToast("No se puede eliminar un insumo asociado.", "warning");
+    editStock(stockId);
+    openStockAssociationsOverlay(stockId);
     return;
   }
 
@@ -4845,9 +6523,11 @@ async function deleteStock(stockId) {
     }
 
     setScopedMessage("stock", `${item.name || "El item"} fue eliminado.`, "success");
+    showActionToast(`${item.name || "El item"} fue eliminado.`, "success");
   } catch (error) {
     console.error("[admin:stock] delete failed", error);
     setScopedMessage("stock", "No se pudo eliminar el item. Intenta nuevamente en unos segundos.", "error");
+    showActionToast("No se pudo eliminar el item.", "error");
   } finally {
     if (state.stockUi.deletingId === stockId) {
       state.stockUi.deletingId = "";
@@ -5253,6 +6933,8 @@ async function saveTenantSettings(event) {
   const timezoneInput = getViewElement("tenant-timezone");
   const whatsAppPhoneInput = getViewElement("tenant-whatsapp-phone");
   const whatsAppMessageInput = getViewElement("tenant-whatsapp-message");
+  const addressInput = getViewElement("tenant-address");
+  const googleMapsUrlInput = getViewElement("tenant-google-maps-url");
   const publicEnabledInput = getViewElement("tenant-public-enabled");
   const adminEnabledInput = getViewElement("tenant-admin-enabled");
   const payload = {
@@ -5262,6 +6944,8 @@ async function saveTenantSettings(event) {
     timezone: timezoneInput?.value.trim() || "",
     whatsAppPhone: whatsAppPhoneInput?.value.trim() || "",
     whatsAppMessage: whatsAppMessageInput?.value.trim() || "",
+    address: addressInput?.value.trim() || "",
+    googleMapsUrl: googleMapsUrlInput?.value.trim() || "",
     publicEnabled: publicEnabledInput?.checked !== false,
     adminEnabled: adminEnabledInput?.checked !== false
   };
@@ -5584,7 +7268,59 @@ async function saveManagedAdminAccess(event) {
 }
 
 async function updateAppointmentStatus(appointmentId, status) {
+  if (state.appointmentUi.updatingId === appointmentId) {
+    return;
+  }
+
+  if (status === "completed") {
+    const appointment = state.appointments.find((item) => item.id === appointmentId);
+
+    if (!appointment) {
+      return;
+    }
+
+    state.appointmentUi.updatingId = appointmentId;
+    state.appointmentUi.updatingStatus = status;
+    state.appointmentUi.detailFeedback = "Completando turno y descontando stock...";
+    refreshCurrentViewData();
+
+    try {
+      const response = await callAdminCallable("completeAppointmentWithStock", { appointmentId });
+      const feedbackMessage = buildAppointmentCompletionFeedback(response);
+
+      state.appointments = state.appointments.map((item) => (
+        item.id === appointmentId
+          ? {
+            ...item,
+            status: "completed",
+            completedAt: response.completedAt || item.completedAt || new Date().toISOString(),
+            stockAdjustmentResult: Array.isArray(response.stockAdjustmentResult) ? response.stockAdjustmentResult : [],
+            stockAdjustmentWarnings: Array.isArray(response.stockAdjustmentWarnings) ? response.stockAdjustmentWarnings : []
+          }
+          : item
+      ));
+      state.appointmentUi.completionAppointmentId = appointmentId;
+      state.appointmentUi.detailFeedback = feedbackMessage;
+      setScopedMessage("auth", feedbackMessage, Array.isArray(response.stockAdjustmentWarnings) && response.stockAdjustmentWarnings.length ? "warning" : "success");
+    } catch (error) {
+      console.error("[admin:appointment] complete failed", error);
+      state.appointmentUi.detailFeedback = error?.message || "No se pudo completar el turno ni descontar el stock.";
+      setScopedMessage("auth", error?.message || "No se pudo completar el turno ni descontar el stock.", "error");
+    } finally {
+      if (state.appointmentUi.updatingId === appointmentId) {
+        state.appointmentUi.updatingId = "";
+        state.appointmentUi.updatingStatus = "";
+      }
+
+      refreshCurrentViewData();
+    }
+
+    return;
+  }
+
   const previousAppointments = [...state.appointments];
+  state.appointmentUi.updatingId = appointmentId;
+  state.appointmentUi.updatingStatus = status;
   state.appointments = state.appointments.map((appointment) => (
     appointment.id === appointmentId
       ? { ...appointment, status }
@@ -5606,6 +7342,12 @@ async function updateAppointmentStatus(appointmentId, status) {
     state.appointmentUi.detailFeedback = "No se pudo actualizar el turno. Reintenta en unos segundos.";
     refreshCurrentViewData();
     setScopedMessage("auth", "No se pudo actualizar el turno. Reintenta en unos segundos.", "error");
+  } finally {
+    if (state.appointmentUi.updatingId === appointmentId) {
+      state.appointmentUi.updatingId = "";
+      state.appointmentUi.updatingStatus = "";
+    }
+    refreshCurrentViewData();
   }
 }
 
@@ -5631,6 +7373,164 @@ function closeAppointmentDetail() {
   refreshCurrentViewData();
 }
 
+function openAppointmentCompletionSummary(appointmentId) {
+  const appointment = state.appointments.find((item) => item.id === appointmentId);
+
+  if (!appointment || !hasAppointmentCompletionSummary(appointment)) {
+    return;
+  }
+
+  state.appointmentUi.completionAppointmentId = appointmentId;
+  refreshCurrentViewData();
+}
+
+function closeAppointmentCompletionSummary() {
+  if (!state.appointmentUi.completionAppointmentId) {
+    return;
+  }
+
+  state.appointmentUi.completionAppointmentId = "";
+  refreshCurrentViewData();
+}
+
+function openManualAppointmentOverlay() {
+  const currentParts = getCurrentTenantDateTimeParts();
+  const firstServiceId = state.services[0]?.id || "";
+  const selectedServiceId = state.services.some((item) => item.id === state.appointmentUi.manualSelectedServiceId)
+    ? state.appointmentUi.manualSelectedServiceId
+    : firstServiceId;
+
+  state.appointmentUi.manualRegisterOpen = true;
+  state.appointmentUi.manualRegisterSaving = false;
+  state.appointmentUi.manualServiceSearchQuery = "";
+  state.appointmentUi.manualSelectedServiceId = selectedServiceId;
+  state.appointmentUi.manualDate = currentParts.date;
+  state.appointmentUi.manualTime = currentParts.time;
+  state.appointmentUi.manualClientName = "";
+  state.appointmentUi.manualNotes = "";
+  state.appointmentUi.manualFeedback = state.services.length
+    ? ""
+    : "Primero necesitas crear al menos un servicio para registrar una atencion manual.";
+  refreshCurrentViewData();
+}
+
+function closeManualAppointmentOverlay() {
+  if (!state.appointmentUi.manualRegisterOpen) {
+    return;
+  }
+
+  if (state.appointmentUi.manualRegisterSaving) {
+    return;
+  }
+
+  state.appointmentUi.manualRegisterOpen = false;
+  state.appointmentUi.manualRegisterSaving = false;
+  state.appointmentUi.manualServiceSearchQuery = "";
+  state.appointmentUi.manualSelectedServiceId = "";
+  state.appointmentUi.manualDate = "";
+  state.appointmentUi.manualTime = "";
+  state.appointmentUi.manualClientName = "";
+  state.appointmentUi.manualNotes = "";
+  state.appointmentUi.manualFeedback = "";
+  refreshCurrentViewData();
+}
+
+function selectManualAppointmentService(serviceId) {
+  const service = state.services.find((item) => item.id === serviceId);
+
+  if (!service) {
+    return;
+  }
+
+  state.appointmentUi.manualSelectedServiceId = serviceId;
+  state.appointmentUi.manualFeedback = "";
+  refreshCurrentViewData();
+}
+
+function setManualAppointmentNow() {
+  const currentParts = getCurrentTenantDateTimeParts();
+  state.appointmentUi.manualDate = currentParts.date;
+  state.appointmentUi.manualTime = currentParts.time;
+  state.appointmentUi.manualFeedback = "";
+  refreshCurrentViewData();
+}
+
+async function saveManualCompletedAppointment(event) {
+  event.preventDefault();
+
+  if (state.appointmentUi.manualRegisterSaving) {
+    return;
+  }
+
+  const selectedService = state.services.find((item) => item.id === state.appointmentUi.manualSelectedServiceId);
+  const requestedDate = state.appointmentUi.manualDate;
+  const requestedTime = state.appointmentUi.manualTime;
+  const requestedStartAt = new Date(`${requestedDate}T${requestedTime}:00`);
+
+  if (!selectedService) {
+    state.appointmentUi.manualFeedback = "Selecciona un servicio antes de registrar la atencion.";
+    refreshCurrentViewData();
+    showActionToast(state.appointmentUi.manualFeedback, "warning");
+    return;
+  }
+
+  if (!requestedDate || !requestedTime || Number.isNaN(requestedStartAt.getTime())) {
+    state.appointmentUi.manualFeedback = "Completa una fecha y una hora validas para registrar la atencion.";
+    refreshCurrentViewData();
+    showActionToast(state.appointmentUi.manualFeedback, "warning");
+    return;
+  }
+
+  state.appointmentUi.manualRegisterSaving = true;
+  state.appointmentUi.manualFeedback = "Registrando atencion y descontando stock...";
+  refreshCurrentViewData();
+
+  try {
+    const response = await callAdminCallable("registerCompletedAppointmentWithStock", {
+      serviceId: selectedService.id,
+      requestedStartAt: requestedStartAt.toISOString(),
+      clientName: state.appointmentUi.manualClientName.trim(),
+      notes: state.appointmentUi.manualNotes.trim()
+    });
+    const feedbackMessage = buildAppointmentCompletionFeedback(response);
+    const localAppointment = {
+      id: response.appointmentId,
+      adminId: state.user?.uid || "",
+      serviceId: selectedService.id,
+      serviceName: response.serviceNameSnapshot || selectedService.name || "Servicio",
+      serviceArea: response.serviceAreaSnapshot || selectedService.area || "",
+      clientName: response.clientName || state.appointmentUi.manualClientName.trim() || "Atencion manual",
+      clientPhone: "",
+      clientEmail: "",
+      requestedStartAt: response.requestedStartAt || requestedStartAt.toISOString(),
+      completedAt: response.completedAt || new Date().toISOString(),
+      estimatedDurationMinutes: Number(response.estimatedDurationMinutes || selectedService.durationMinutes || 0),
+      status: "completed",
+      source: response.source || "panel-manual",
+      notes: state.appointmentUi.manualNotes.trim(),
+      professionalName: state.profile?.displayName || "",
+      stockAdjustmentResult: Array.isArray(response.stockAdjustmentResult) ? response.stockAdjustmentResult : [],
+      stockAdjustmentWarnings: Array.isArray(response.stockAdjustmentWarnings) ? response.stockAdjustmentWarnings : []
+    };
+
+    state.appointments = [...state.appointments.filter((item) => item.id !== localAppointment.id), localAppointment]
+      .sort((leftItem, rightItem) => toDateMillis(leftItem.requestedStartAt) - toDateMillis(rightItem.requestedStartAt));
+    state.appointmentUi.completionAppointmentId = localAppointment.id;
+    closeManualAppointmentOverlay();
+    state.appointmentUi.completionAppointmentId = localAppointment.id;
+    showActionToast(feedbackMessage, Array.isArray(response.stockAdjustmentWarnings) && response.stockAdjustmentWarnings.length ? "warning" : "success");
+    setScopedMessage("auth", response.message || feedbackMessage, Array.isArray(response.stockAdjustmentWarnings) && response.stockAdjustmentWarnings.length ? "warning" : "success");
+  } catch (error) {
+    console.error("[admin:appointment] manual register failed", error);
+    state.appointmentUi.manualFeedback = error?.message || "No se pudo registrar la atencion manual.";
+    showActionToast(state.appointmentUi.manualFeedback, "error");
+    setScopedMessage("auth", state.appointmentUi.manualFeedback, "error");
+  } finally {
+    state.appointmentUi.manualRegisterSaving = false;
+    refreshCurrentViewData();
+  }
+}
+
 function filterAppointmentsByProfessional(professionalId = "all") {
   state.appointmentUi.selectedProfessionalId = professionalId || "all";
   refreshCurrentViewData();
@@ -5652,9 +7552,16 @@ function requestAppointmentReschedule(appointmentId) {
 function editService(serviceId) {
   state.editor.serviceId = serviceId;
   const service = state.services.find((item) => item.id === serviceId);
+  state.editor.serviceAssociatedStock = normalizeServiceAssociatedStock(service?.associatedStock || []);
   setScopedMessage("service", service ? `Editando ${service.name}.` : "Editando servicio.", "warning");
   populateServiceForm();
   getViewElement("service-name")?.focus();
+}
+
+function openAssociatedServiceFromStock(serviceId) {
+  closeAssociationOverlay();
+  activateView("servicios", true);
+  editService(serviceId);
 }
 
 async function editClient(clientId) {
@@ -5886,6 +7793,21 @@ function handleViewClick(event) {
     return;
   }
 
+  if (event.target.classList.contains("appointment-manual-overlay")) {
+    closeManualAppointmentOverlay();
+    return;
+  }
+
+  if (event.target.classList.contains("appointment-completion-overlay")) {
+    closeAppointmentCompletionSummary();
+    return;
+  }
+
+  if (event.target.classList.contains("association-overlay")) {
+    closeAssociationOverlay();
+    return;
+  }
+
   const actionButton = event.target.closest("[data-action]");
 
   if (actionButton) {
@@ -5898,6 +7820,36 @@ function handleViewClick(event) {
 
     if (action === "appointment-close-detail") {
       closeAppointmentDetail();
+      return;
+    }
+
+    if (action === "appointment-open-completion" && id) {
+      openAppointmentCompletionSummary(id);
+      return;
+    }
+
+    if (action === "appointment-open-manual-register") {
+      openManualAppointmentOverlay();
+      return;
+    }
+
+    if (action === "appointment-close-manual-register") {
+      closeManualAppointmentOverlay();
+      return;
+    }
+
+    if (action === "appointment-manual-select-service" && id) {
+      selectManualAppointmentService(id);
+      return;
+    }
+
+    if (action === "appointment-manual-now") {
+      setManualAppointmentNow();
+      return;
+    }
+
+    if (action === "appointment-close-completion") {
+      closeAppointmentCompletionSummary();
       return;
     }
 
@@ -5918,6 +7870,12 @@ function handleViewClick(event) {
 
     if (action === "edit-service" && id) {
       editService(id);
+      return;
+    }
+
+    if (action === "open-service-associations-for-service" && id) {
+      editService(id);
+      openServiceAssociationsOverlay();
       return;
     }
 
@@ -5962,8 +7920,56 @@ function handleViewClick(event) {
       return;
     }
 
+    if (action === "open-stock-associations" && id) {
+      editStock(id);
+      openStockAssociationsOverlay(id);
+      return;
+    }
+
     if (action === "delete-stock" && id) {
       deleteStock(id);
+      return;
+    }
+
+    if (action === "add-service-association" && id) {
+      upsertServiceAssociation(id, 1);
+      refreshCurrentViewData();
+      return;
+    }
+
+    if (action === "remove-service-association" && id) {
+      removeServiceAssociation(id);
+      refreshCurrentViewData();
+      return;
+    }
+
+    if (action === "confirm-service-associations") {
+      confirmServiceAssociationsOverlay();
+      return;
+    }
+
+    if (action === "close-association-overlay") {
+      closeAssociationOverlay();
+      return;
+    }
+
+    if (action === "open-associated-service" && id) {
+      openAssociatedServiceFromStock(id);
+      return;
+    }
+
+    if (action === "stock-draft-decrement" && id) {
+      applyStockDraftDelta(id, -1);
+      return;
+    }
+
+    if (action === "stock-draft-increment" && id) {
+      applyStockDraftDelta(id, 1);
+      return;
+    }
+
+    if (action === "save-stock-draft" && id) {
+      saveStockDraft(id);
       return;
     }
 
@@ -6038,6 +8044,11 @@ function handleViewClick(event) {
     return;
   }
 
+  if (event.target.closest("#service-associations-trigger")) {
+    openServiceAssociationsOverlay();
+    return;
+  }
+
   if (event.target.closest("#client-reset")) {
     resetClientEditor();
     return;
@@ -6045,6 +8056,18 @@ function handleViewClick(event) {
 
   if (event.target.closest("#stock-reset")) {
     resetStockEditor();
+    return;
+  }
+
+  if (event.target.closest("#stock-associations-trigger")) {
+    if (state.editor.stockId) {
+      openStockAssociationsOverlay(state.editor.stockId);
+    }
+    return;
+  }
+
+  if (event.target.closest("#stock-save-all-button")) {
+    saveAllStockDrafts();
     return;
   }
 
@@ -6106,6 +8129,11 @@ function handleViewSubmit(event) {
     return;
   }
 
+  if (event.target.id === "manual-appointment-form") {
+    saveManualCompletedAppointment(event);
+    return;
+  }
+
   if (event.target.id === "tenant-settings-form") {
     saveTenantSettings(event);
     return;
@@ -6122,6 +8150,51 @@ function handleViewInput(event) {
     return;
   }
 
+  if (event.target.id === "stock-type") {
+    syncStockFormTypeFields();
+    return;
+  }
+
+  if (event.target.id === "service-associated-stock-search") {
+    state.associationUi.serviceStockSearchQuery = event.target.value || "";
+    refreshCurrentViewData();
+    return;
+  }
+
+  if (event.target.id === "manual-appointment-service-search") {
+    state.appointmentUi.manualServiceSearchQuery = event.target.value || "";
+    refreshCurrentViewData();
+    return;
+  }
+
+  if (event.target.id === "manual-appointment-date") {
+    state.appointmentUi.manualDate = event.target.value || "";
+    state.appointmentUi.manualFeedback = "";
+    return;
+  }
+
+  if (event.target.id === "manual-appointment-time") {
+    state.appointmentUi.manualTime = event.target.value || "";
+    state.appointmentUi.manualFeedback = "";
+    return;
+  }
+
+  if (event.target.id === "manual-appointment-client-name") {
+    state.appointmentUi.manualClientName = event.target.value || "";
+    return;
+  }
+
+  if (event.target.id === "manual-appointment-notes") {
+    state.appointmentUi.manualNotes = event.target.value || "";
+    return;
+  }
+
+  if (event.target.id === "stock-associated-service-search") {
+    state.associationUi.stockServiceSearchQuery = event.target.value || "";
+    refreshCurrentViewData();
+    return;
+  }
+
   if (event.target.id === "client-search-input") {
     state.clientUi.searchQuery = event.target.value || "";
     refreshCurrentViewData();
@@ -6134,6 +8207,21 @@ function handleViewInput(event) {
     return;
   }
 
+  if (event.target.dataset.stockDraftInput === "true") {
+    updateStockDraftAmount(event.target.dataset.id || "", event.target.value);
+    return;
+  }
+
+  if (event.target.dataset.stockDraftRange === "true") {
+    updateStockDraftRemaining(event.target.dataset.id || "", event.target.value);
+    return;
+  }
+
+  if (event.target.dataset.serviceAssociatedAmount === "true") {
+    updateServiceAssociationAmount(event.target.dataset.id || "", event.target.value);
+    return;
+  }
+
   if (event.target.id === "product-search-input") {
     state.productUi.searchQuery = event.target.value || "";
     refreshCurrentViewData();
@@ -6141,6 +8229,16 @@ function handleViewInput(event) {
 }
 
 function handleGlobalKeydown(event) {
+  if (event.key === "Escape" && state.appointmentUi.manualRegisterOpen) {
+    closeManualAppointmentOverlay();
+    return;
+  }
+
+  if (event.key === "Escape" && state.appointmentUi.completionAppointmentId) {
+    closeAppointmentCompletionSummary();
+    return;
+  }
+
   if (event.key === "Escape" && state.clientUi.detailClientId) {
     closeClientDetail();
     return;
@@ -6148,6 +8246,11 @@ function handleGlobalKeydown(event) {
 
   if (event.key === "Escape" && state.appointmentUi.detailAppointmentId) {
     closeAppointmentDetail();
+    return;
+  }
+
+  if (event.key === "Escape" && state.associationUi.mode) {
+    closeAssociationOverlay();
   }
 }
 

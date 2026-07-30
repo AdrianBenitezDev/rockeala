@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Web Preview 01 - Editorial Red</title>
+  <style>
+    :root {
+      --bg: #f5f2ef;
+      --panel: #ffffff;
+      --panel-soft: #fbf8f6;
+      --ink: #111111;
+      --muted: #5a5a5a;
+      --line: #111111;
+      --accent: #b30018;
+      --accent-soft: #f7d7dc;
+      --success: #17351f;
+      --shadow: 0 18px 40px rgba(0, 0, 0, 0.08);
+      --radius: 24px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(179, 0, 24, 0.12), transparent 28%),
+        linear-gradient(180deg, #fcfbfa 0%, var(--bg) 100%);
+      color: var(--ink);
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button, input, select { font: inherit; }
+
+    .app-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+    }
+
+    .sidebar {
+      padding: 24px;
+      border-right: 2px solid var(--line);
+      background: linear-gradient(180deg, #ffffff 0%, #f7f1ee 100%);
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+
+    .brand {
+      padding: 18px;
+      border: 2px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+    }
+
+    .brand small,
+    .eyebrow {
+      display: block;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      font-size: 11px;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .brand strong {
+      display: block;
+      margin-top: 6px;
+      font-size: 28px;
+      line-height: 1;
+    }
+
+    .preview-links,
+    .section-nav {
+      display: grid;
+      gap: 10px;
+    }
+
+    .preview-links {
+      margin-bottom: 22px;
+    }
+
+    .preview-link,
+    .section-link {
+      padding: 12px 14px;
+      border: 2px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel);
+      transition: transform 160ms ease, background 160ms ease;
+    }
+
+    .preview-link.active,
+    .section-link.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .preview-link:hover,
+    .section-link:hover {
+      transform: translateX(4px);
+    }
+
+    .content {
+      padding: 24px;
+      display: grid;
+      gap: 22px;
+    }
+
+    .topbar,
+    .hero,
+    .panel,
+    .metric,
+    .card,
+    .appointment,
+    .stock-card {
+      border: 2px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    .topbar {
+      padding: 16px 18px;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .topbar strong { font-size: 20px; }
+    .topbar span { color: var(--muted); }
+
+    .hero {
+      padding: 26px;
+      background:
+        linear-gradient(135deg, rgba(179, 0, 24, 0.08), rgba(255, 255, 255, 0.95)),
+        var(--panel);
+    }
+
+    .hero h1 {
+      margin: 8px 0 10px;
+      font-size: clamp(34px, 4vw, 54px);
+      line-height: 0.95;
+    }
+
+    .hero p {
+      margin: 0;
+      max-width: 60ch;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .hero-strip,
+    .metrics,
+    .split,
+    .cards-grid,
+    .appointments-grid,
+    .stock-grid {
+      display: grid;
+      gap: 18px;
+    }
+
+    .hero-strip,
+    .metrics {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .metric {
+      padding: 18px;
+      background: var(--panel-soft);
+    }
+
+    .metric strong {
+      display: block;
+      font-size: 34px;
+      margin: 12px 0 6px;
+    }
+
+    .metric span,
+    .metric p,
+    .card p,
+    .panel p,
+    .appointment p,
+    .stock-card p {
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .split {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    }
+
+    .panel {
+      padding: 22px;
+    }
+
+    .panel-head,
+    .card-head,
+    .appointment-head,
+    .stock-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: start;
+      margin-bottom: 16px;
+    }
+
+    .panel-head h2,
+    .panel h3,
+    .card h3,
+    .view h2 {
+      margin: 6px 0 0;
+      font-size: 26px;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 7px 12px;
+      border: 2px solid var(--line);
+      border-radius: 999px;
+      background: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .tag.red { background: var(--accent); color: #ffffff; }
+    .tag.soft { background: var(--accent-soft); }
+
+    .view { display: none; gap: 18px; }
+    .view.active { display: grid; }
+
+    .cards-grid,
+    .stock-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .card,
+    .appointment,
+    .stock-card {
+      padding: 18px;
+    }
+
+    .actions,
+    .mini-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .button {
+      padding: 11px 14px;
+      border: 2px solid var(--line);
+      border-radius: 14px;
+      background: #ffffff;
+      color: var(--ink);
+      font-weight: 700;
+    }
+
+    .button.primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .field,
+    .search {
+      width: 100%;
+      padding: 12px 14px;
+      border: 2px solid var(--line);
+      border-radius: 14px;
+      background: #ffffff;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .appointment time,
+    .muted-note {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .stock-adjuster {
+      display: grid;
+      grid-template-columns: 42px 1fr 42px;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .stock-adjuster button,
+    .stock-adjuster input,
+    .stock-range input {
+      border: 2px solid var(--line);
+      border-radius: 14px;
+    }
+
+    .stock-adjuster input {
+      text-align: center;
+      padding: 10px;
+    }
+
+    .stock-range {
+      margin-top: 12px;
+      padding: 12px;
+      border: 2px dashed var(--line);
+      border-radius: 16px;
+      background: var(--panel-soft);
+    }
+
+    .stock-range input { width: 100%; }
+
+    @media (max-width: 1040px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar {
+        position: static;
+        height: auto;
+        border-right: 0;
+        border-bottom: 2px solid var(--line);
+      }
+      .hero-strip,
+      .metrics,
+      .split,
+      .cards-grid,
+      .stock-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <small>Preview 01</small>
+        <strong>Editorial Red</strong>
+        <p>Version local inspirada en el panel actual de admin-web.</p>
+      </div>
+
+      <small class="eyebrow">Cambiar preview</small>
+      <nav class="preview-links">
+        <a class="preview-link active" href="preview-01-editorial.html">01 Editorial</a>
+        <a class="preview-link" href="preview-02-noir-console.html">02 Noir Console</a>
+        <a class="preview-link" href="preview-03-clean-cards.html">03 Clean Cards</a>
+        <a class="preview-link" href="preview-04-brutalist-signals.html">04 Brutalist Signals</a>
+      </nav>
+
+      <small class="eyebrow">Secciones</small>
+      <nav class="section-nav">
+        <a class="section-link active" href="#panel" data-section-link="panel">Panel</a>
+        <a class="section-link" href="#turnos" data-section-link="turnos">Turnos</a>
+        <a class="section-link" href="#servicios" data-section-link="servicios">Servicios</a>
+        <a class="section-link" href="#stock" data-section-link="stock">Stock</a>
+        <a class="section-link" href="#clientes" data-section-link="clientes">Clientes</a>
+        <a class="section-link" href="#configuraciones" data-section-link="configuraciones">Configuraciones</a>
+      </nav>
+    </aside>
+
+    <main class="content">
+      <header class="topbar">
+        <div>
+          <strong>Studio Amapola</strong>
+          <span>Panel interno para turnos, servicios, stock y seguimiento.</span>
+        </div>
+        <span class="tag red">Online</span>
+      </header>
+
+      <section class="hero">
+        <span class="eyebrow">Admin Web Local Preview</span>
+        <h1>Un panel claro, editorial y enfocado en lectura rapida.</h1>
+        <p>Todos los datos de esta maqueta son ficticios. La navegacion es local y sirve solo para comparar estilos visuales sin tocar la app real.</p>
+      </section>
+
+      <section class="view active" id="panel" data-view="panel">
+        <div class="metrics">
+          <article class="metric"><span>Turnos hoy</span><strong>18</strong><p>5 confirmados esta ultima hora.</p></article>
+          <article class="metric"><span>Servicios activos</span><strong>12</strong><p>3 con recetas de stock asociadas.</p></article>
+          <article class="metric"><span>Alertas de stock</span><strong>4</strong><p>2 insumos estan por debajo del umbral.</p></article>
+          <article class="metric"><span>Clientes del mes</span><strong>67</strong><p>14 personas nuevas registradas.</p></article>
+        </div>
+
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Agenda</span><h2>Resumen de la semana</h2></div>
+              <span class="tag soft">Semana 27</span>
+            </div>
+            <div class="appointments-grid">
+              <article class="appointment">
+                <div class="appointment-head"><strong>Martes 10:00</strong><span class="tag">Confirmado</span></div>
+                <p>Limpieza facial profunda con Valentina Sosa. Cabina 2.</p>
+              </article>
+              <article class="appointment">
+                <div class="appointment-head"><strong>Miercoles 16:30</strong><span class="tag red">Completo</span></div>
+                <p>Color y brushing. Se descontaron 120 ml de oxidante y 1 unidad de ampolla.</p>
+              </article>
+            </div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Atajos</span><h2>Acciones rapidas</h2></div>
+              <span class="tag">Hoy</span>
+            </div>
+            <div class="actions">
+              <button class="button primary">Registrar atencion</button>
+              <button class="button">Crear servicio</button>
+              <button class="button">Agregar insumo</button>
+              <button class="button">Guardar cambios de stock</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="turnos" data-view="turnos">
+        <div class="panel">
+          <div class="panel-head">
+            <div><span class="eyebrow">Turnos</span><h2>Agenda semanal</h2></div>
+            <span class="tag red">18 registrados</span>
+          </div>
+          <div class="cards-grid">
+            <article class="card">
+              <div class="card-head"><div><strong>Julieta Campos</strong><p>Dermaplaning + mascara LED</p></div><time>09:30</time></div>
+              <p>Profesional: Luciana. Duracion estimada: 70 min.</p>
+              <div class="mini-actions"><button class="button primary">Confirmar</button><button class="button">Mover</button></div>
+            </article>
+            <article class="card">
+              <div class="card-head"><div><strong>Marina Leal</strong><p>Registro manual de atencion</p></div><time>14:15</time></div>
+              <p>Servicio completado con receta de cabina aplicada.</p>
+              <div class="mini-actions"><button class="button primary">Ver detalle</button><button class="button">Editar</button></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="servicios" data-view="servicios">
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Alta</span><h2>Nuevo servicio</h2></div>
+              <span class="tag">Borrador</span>
+            </div>
+            <div class="row-2">
+              <input class="field" value="Glow Reset Facial">
+              <input class="field" value="$28500">
+            </div>
+            <div class="row-2">
+              <input class="field" value="75 min">
+              <input class="field" value="Faciales premium">
+            </div>
+            <input class="field" value="Productos asociados: Gel conductor, mascara calmante, locion micelar">
+            <div class="actions">
+              <button class="button primary">Guardar</button>
+              <button class="button">Productos asociados</button>
+              <button class="button">Cancelar edicion</button>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Catalogo</span><h2>Servicios del negocio</h2></div>
+              <span class="tag red">12 activos</span>
+            </div>
+            <div class="appointments-grid">
+              <article class="appointment">
+                <div class="appointment-head"><strong>Peeling suave + LED</strong><span class="tag">3 insumos</span></div>
+                <p>Duracion 60 min. Precio sugerido $22000.</p>
+              </article>
+              <article class="appointment">
+                <div class="appointment-head"><strong>Cabina detox scalp</strong><span class="tag soft">2 insumos</span></div>
+                <p>Duracion 45 min. Precio sugerido $18700.</p>
+              </article>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="stock" data-view="stock">
+        <div class="panel">
+          <div class="panel-head">
+            <div><span class="eyebrow">Stock</span><h2>Insumos y productos del negocio</h2></div>
+            <span class="tag red">4 cambios pendientes</span>
+          </div>
+          <div class="stock-grid">
+            <article class="stock-card">
+              <div class="stock-head"><div><strong>Oxidante 20 vol</strong><p>Mililitros - 900 ml por unidad</p></div><span class="tag">6 u.</span></div>
+              <p class="muted-note">Unidad abierta: 420 / 900 ml</p>
+              <div class="stock-adjuster"><button>-</button><input value="6"><button>+</button></div>
+              <div class="stock-range"><p>Remanente actual de la unidad abierta</p><input type="range" min="1" max="900" value="420"></div>
+              <div class="mini-actions"><button class="button primary">Guardar</button><button class="button">Servicios asociados</button></div>
+            </article>
+            <article class="stock-card">
+              <div class="stock-head"><div><strong>Arcilla blanca</strong><p>Gramos - 500 g por unidad</p></div><span class="tag">3 u.</span></div>
+              <p class="muted-note">Unidad abierta: 180 / 500 g</p>
+              <div class="stock-adjuster"><button>-</button><input value="3"><button>+</button></div>
+              <div class="stock-range"><p>Remanente actual de la unidad abierta</p><input type="range" min="1" max="500" value="180"></div>
+              <div class="mini-actions"><button class="button primary">Guardar</button><button class="button">Servicios asociados</button></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="clientes" data-view="clientes">
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Seguimiento</span><h2>Clientes recientes</h2></div>
+              <span class="tag">67 este mes</span>
+            </div>
+            <input class="search" value="Buscar por nombre, telefono o ultima visita">
+            <div class="appointments-grid">
+              <article class="appointment">
+                <div class="appointment-head"><strong>Sofia Arce</strong><span class="tag soft">Frecuente</span></div>
+                <p>Ultima visita hace 5 dias. Compra media alta y buena asistencia.</p>
+              </article>
+              <article class="appointment">
+                <div class="appointment-head"><strong>Paula Mendez</strong><span class="tag">Nueva</span></div>
+                <p>Pidio control de seguimiento a los 21 dias.</p>
+              </article>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Ficha</span><h2>Perfil rapido</h2></div>
+              <span class="tag red">Activa</span>
+            </div>
+            <p><strong>Cliente:</strong> Sofia Arce</p>
+            <p><strong>Notas:</strong> Prefiere turnos cortos, evita exfoliacion fuerte y suele llevar producto para casa.</p>
+            <p><strong>Servicios usados:</strong> Limpieza glow, peeling suave, mascara LED.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="configuraciones" data-view="configuraciones">
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Negocio</span><h2>Configuracion general</h2></div>
+              <span class="tag">Tenant</span>
+            </div>
+            <div class="row-2">
+              <input class="field" value="Studio Amapola">
+              <input class="field" value="America/Argentina/Buenos_Aires">
+            </div>
+            <input class="field" value="Horarios visibles de martes a sabado de 10 a 20">
+            <div class="actions"><button class="button primary">Guardar cambios</button><button class="button">Probar web publica</button></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head">
+              <div><span class="eyebrow">Equipo</span><h2>Usuarios y roles</h2></div>
+              <span class="tag red">5 accesos</span>
+            </div>
+            <div class="appointments-grid">
+              <article class="appointment"><div class="appointment-head"><strong>Luciana owner</strong><span class="tag">Owner</span></div><p>Gestion total del tenant y del panel.</p></article>
+              <article class="appointment"><div class="appointment-head"><strong>Carla cabina</strong><span class="tag soft">Staff</span></div><p>Puede registrar atenciones y consultar stock.</p></article>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const sectionLinks = document.querySelectorAll("[data-section-link]");
+    const views = document.querySelectorAll("[data-view]");
+
+    function activateSection(sectionId) {
+      views.forEach((view) => {
+        view.classList.toggle("active", view.dataset.view === sectionId);
+      });
+
+      sectionLinks.forEach((link) => {
+        link.classList.toggle("active", link.dataset.sectionLink === sectionId);
+      });
+    }
+
+    sectionLinks.forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        const nextSection = link.dataset.sectionLink;
+        activateSection(nextSection);
+        window.location.hash = nextSection;
+      });
+    });
+
+    const initialSection = window.location.hash.replace("#", "") || "panel";
+    activateSection(initialSection);
+  </script>
+</body>
+</html>

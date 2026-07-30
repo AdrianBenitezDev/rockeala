@@ -32,6 +32,9 @@ const catalogCountBadge = catalogCount?.closest(".price-board__badge");
 const productCountBadge = publicProductCount?.closest(".price-board__badge");
 const footerContactBlock = document.getElementById("footer-contact-block");
 const footerWhatsappLink = document.getElementById("footer-whatsapp-link");
+const footerLocationBlock = document.getElementById("footer-location-block");
+const footerAddress = document.getElementById("footer-address");
+const footerMapsLink = document.getElementById("footer-maps-link");
 
 const bookingForm = document.getElementById("booking-form");
 const areaSelect = document.getElementById("area-select");
@@ -957,9 +960,7 @@ function applyTenantBranding() {
 
   const brandTitle = document.querySelector(".section-banner__brand strong");
   const heroEyebrow = document.querySelector(".hero-copy .eyebrow");
-  const footerEyebrow = document.querySelector(".site-footer__brand .eyebrow");
   const footerTitle = document.querySelector(".site-footer__brand h3");
-  const footerCopy = document.querySelector(".site-footer__brand p:last-of-type");
 
   if (brandTitle) {
     brandTitle.textContent = brandName;
@@ -969,16 +970,8 @@ function applyTenantBranding() {
     heroEyebrow.textContent = brandName;
   }
 
-  if (footerEyebrow) {
-    footerEyebrow.textContent = brandName;
-  }
-
   if (footerTitle) {
     footerTitle.textContent = brandName;
-  }
-
-  if (footerCopy && state.tenantData?.businessName) {
-    footerCopy.textContent = state.tenantData.businessName;
   }
 }
 
@@ -1019,6 +1012,47 @@ function configureFooterContact() {
 
   footerWhatsappLink.href = buildWhatsAppUrl();
   footerContactBlock.hidden = false;
+}
+
+function configureFooterLocation() {
+  const address = String(state.tenantData?.address || "").trim();
+  const googleMapsUrl = String(state.tenantData?.googleMapsUrl || "").trim();
+  let safeGoogleMapsUrl = "";
+
+  if (googleMapsUrl) {
+    try {
+      const parsedUrl = new URL(googleMapsUrl);
+      const hostname = parsedUrl.hostname.toLowerCase();
+      const isGoogleMapsHost = hostname === "maps.app.goo.gl"
+        || hostname === "goo.gl"
+        || hostname === "google.com"
+        || hostname.endsWith(".google.com");
+
+      if (parsedUrl.protocol === "https:" && isGoogleMapsHost) {
+        safeGoogleMapsUrl = parsedUrl.href;
+      }
+    } catch {
+      safeGoogleMapsUrl = "";
+    }
+  }
+
+  if (!footerLocationBlock || !footerAddress || !footerMapsLink || !address) {
+    if (footerLocationBlock) {
+      footerLocationBlock.hidden = true;
+    }
+    return;
+  }
+
+  footerAddress.textContent = address;
+  footerMapsLink.hidden = !safeGoogleMapsUrl;
+
+  if (safeGoogleMapsUrl) {
+    footerMapsLink.href = safeGoogleMapsUrl;
+  } else {
+    footerMapsLink.removeAttribute("href");
+  }
+
+  footerLocationBlock.hidden = false;
 }
 
 function renderServices(services) {
@@ -1162,7 +1196,7 @@ function renderPrices(services) {
           data-price-service-id="${escapeHtml(service.id)}"
           aria-label="${escapeHtml(`Ver detalle de ${service.name}`)}"
         >
-          <span class="price-service-card__eyebrow">${escapeHtml(service.adminName)}</span>
+         
           <span class="price-service-card__top">
             <strong>${escapeHtml(service.name)}</strong>
             <span class="price-service-card__price">${escapeHtml(formatMoney(service.price))}</span>
@@ -1172,6 +1206,7 @@ function renderPrices(services) {
             <span>${escapeHtml(formatDuration(service.durationMinutes))}</span>
           </span>
           <span class="price-service-card__hint">Toca para ver detalles y sacar turno.</span>
+           <span class="price-service-card__eyebrow">${escapeHtml(service.adminName)}</span>
         </button>
       `).join("")}
     </div>
@@ -1448,6 +1483,7 @@ function renderBookingDays() {
 
 function renderTimeSlots(slots) {
   const activeSlots = Array.isArray(slots) ? slots : buildTimeSlotsForDate(state.selectedDateKey);
+  const availableSlots = activeSlots.filter((slot) => slot.isAvailable);
 
   if (activeSlots.length === 0) {
     timePicker.innerHTML = `
@@ -1460,25 +1496,24 @@ function renderTimeSlots(slots) {
     return;
   }
 
-  const selectedSlot = activeSlots.find((slot) => slot.minutes === state.selectedTimeMinutes && slot.isAvailable);
+  const selectedSlot = availableSlots.find((slot) => slot.minutes === state.selectedTimeMinutes);
   selectedTimeSummary.textContent = selectedSlot
     ? `Horario elegido: ${selectedSlot.label}.`
     : "Seleccioná un horario disponible para completar la reserva.";
 
-  availabilityNote.textContent = activeSlots.some((slot) => slot.isAvailable)
+  availabilityNote.textContent = availableSlots.length
     ? "Estos horarios te ayudan a encontrar una opción cómoda antes de enviar tu solicitud."
     : "No encontramos horarios para ese día con la duración del servicio elegido.";
 
-  timePicker.innerHTML = activeSlots
+  timePicker.innerHTML = availableSlots
     .map((slot) => `
       <button
         type="button"
-        class="time-chip ${slot.minutes === state.selectedTimeMinutes ? "is-selected" : ""} ${!slot.isAvailable ? "is-disabled" : ""}"
+        class="time-chip ${slot.minutes === state.selectedTimeMinutes ? "is-selected" : ""}"
         data-slot-minutes="${escapeHtml(slot.minutes)}"
-        ${!slot.isAvailable ? "disabled" : ""}
       >
         <strong>${escapeHtml(slot.label)}</strong>
-        <span>${slot.isAvailable ? `Hasta ${escapeHtml(slot.endLabel)}` : escapeHtml(slot.disabledReason)}</span>
+        <span>Hasta ${escapeHtml(slot.endLabel)}</span>
       </button>
     `)
     .join("");
@@ -1907,6 +1942,7 @@ async function loadTenantContext() {
     applyTenantBranding();
     configureWhatsAppBubble();
     configureFooterContact();
+    configureFooterLocation();
     return true;
   } catch (error) {
     renderTenantFailure("No pudimos cargar la configuracion del negocio.", "Reintenta en unos segundos.");

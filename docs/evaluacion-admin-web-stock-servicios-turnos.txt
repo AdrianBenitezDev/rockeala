@@ -1,0 +1,306 @@
+Evaluacion de implementacion para admin-web
+Fecha: 2026-07-02
+
+Conclusion general
+
+Si, conviene implementar esta idea porque resuelve una necesidad real del negocio: relacionar servicios con
+ consumo de insumos y descontar stock automaticamente al cerrar una atencion.
+
+Tambien conviene hacerlo por etapas. Si se intenta meter todo junto en un solo cambio hay bastante riesgo de:
+- romper el flujo actual de stock
+- generar descuentos dobles o incompletos
+- dejar asociaciones huerfanas cuando se elimina un insumo o un servicio
+- mezclar reglas de UI con logica critica que deberia correr del lado backend
+
+Mi recomendacion es avanzar, pero primero cerrar algunas decisiones de modelo.
+
+Sugerencias para mejorar la idea antes de implementarla
+
+1. Definir si el stock es por profesional o compartido por todo el negocio
+Hoy la app parece trabajar stock y servicios filtrados por adminId. Eso significa que, tecnicamente, cada profesional
+ veria su propio stock y sus propios servicios.
+Si el objetivo real es tener un stock compartido del negocio, hay que ajustar este criterio antes de construir el
+ descuento automatico.
+Si esto no se define primero, puede pasar que un turno completado descuente stock del profesional equivocado o que
+ una administradora vea turnos de varias personas pero no pueda descontar stock de todas de forma consistente.
+
+ (el stock es por profesional, a lo sumo creamos una coleccion de stock compartidos donde podran ser accedidos por todos los integrantes
+ del negocio, para los insumos comunes, mas adelante crearemos un perfin llamado cajera/recepcionista la cual no figurara en la web-publica ya que no presta
+ servicios y puede acceder y completar turnos, reprogramar, cobrar... mas adelante lo agregaremos)
+
+2. Mantener una sola fuente de verdad para las asociaciones
+Conviene guardar la relacion insumo <-> servicio solamente dentro de la coleccion servicios.
+Ejemplo recomendado en cada servicio:
+- associatedStock: [
+    { stockId, stockNameSnapshot, stockTypeSnapshot, amountPerService }
+  ]
+
+En la vista de stock se puede mostrar "servicios asociados" leyendo esos datos en reversa, sin duplicar la relacion
+ en la coleccion stock.
+Eso simplifica mantenimiento y evita inconsistencias.
+
+3. Para gramos y mililitros no alcanza con guardar solo cantidad
+La idea de descontar una unidad completa cuando se consume todo su contenido es correcta, pero con la estructura
+ actual no alcanza guardar solo:
+- quantity
+- stockType
+- unitEquivalent
+
+Hace falta guardar tambien el remanente de la unidad abierta.
+
+Modelo sugerido para insumos:
+- quantity: cantidad de recipientes/unidades fisicas disponibles
+- stockType: "unidad" | "gramos" | "mililitros"
+- unitEquivalent: numero de gramos o mililitros por unidad. Para "unidad" puede ser 1
+- remainingInCurrentUnit: cuanto queda en la unidad actualmente abierta. Para "unidad" no hace falta o puede valer
+ 1/0 segun el caso
+
+Ejemplo:
+- 3 pomos de 500 ml
+- quantity = 3
+- stockType = "mililitros"
+- unitEquivalent = 500
+- remainingInCurrentUnit = 500
+
+Si un servicio consume 120 ml:
+- quantity sigue en 3
+- remainingInCurrentUnit pasa a 380
+
+Cuando remainingInCurrentUnit llega a 0:
+- quantity baja a 2
+- si todavia hay consumo pendiente en la misma operacion, se abre la siguiente unidad automaticamente
+
+Este modelo representa mucho mejor el caso real que recalcular solo desde quantity.
+
+4. El boton + / - del stock conviene que aplique ajustes, no que edite directamente el valor final
+Por la existencia de consumos parciales, el input del medio conviene que represente "cuantas unidades queres sumar
+ o restar", no necesariamente el valor final absoluto.
+
+Ejemplo recomendado por card:
+- boton -
+- input con valor por defecto 1
+- boton +
+- boton guardar
+
+Comportamiento:
+- "-" resta la cantidad escrita en el input
+- "+" suma la cantidad escrita en el input
+- "guardar" confirma el cambio de esa card
+- "guardar todo" confirma todos los cambios pendientes
+
+Esto es mas claro para el usuario y evita problemas cuando un insumo tiene remanente parcial dentro de una unidad abierta.
+
+5. El descuento de stock al completar un turno no conviene hacerlo solo en frontend
+Esta es la sugerencia mas importante.
+
+No conviene que el navegador:
+- marque el turno como completado
+- y despues descuente stock con escrituras separadas
+
+Eso deja la puerta abierta a:
+- doble descuento por doble click
+- descuentos parciales si una escritura falla
+- carreras entre dos personas usando el panel al mismo tiempo
+
+Conviene mover esa accion a una Cloud Function o a una transaccion unica que:
+- valide que el turno no estaba completado
+- lea el servicio asociado
+- lea los insumos asociados
+- descuente stock en una sola operacion atomica
+- marque el turno como completed
+- guarde un resumen del descuento aplicado
+
+6. Guardar snapshot del descuento dentro del turno completado
+Cuando se complete un turno conviene persistir algo como:
+- stockAdjustmentResult
+- stockAdjustmentWarnings
+- serviceRecipeSnapshot
+
+Asi luego se puede mostrar en el overlay:
+- que turno se completo
+- que insumos se descontaron
+- cuanto se desconto de cada uno
+- si hubo algun faltante o referencia rota
+
+7. No conviene hard-delete de insumos si estan asociados
+Si se elimina un insumo que esta referenciado por servicios, esos servicios quedan rotos.
+
+Opciones recomendadas:
+- opcion A: impedir eliminar un insumo si tiene servicios asociados
+(realicemos la opcion A)
+
+- opcion B: soft delete del insumo con active = false
+
+Mi recomendacion:
+- corto plazo: impedir eliminacion si hay asociaciones activas
+- mediano plazo: usar soft delete para conservar historial y evitar referencias rotas
+
+8. El mismo criterio aplica para servicios
+Si se elimina un servicio:
+- no deberia romper turnos historicos ya completados
+- los turnos deberian conservar snapshots de nombre, duracion y receta aplicada al momento del cierre
+(me parece bien que los turnos conserven un snapshots)
+
+9. Los toasts y spinners convienen ser globales y reutilizables
+La app ya tiene una base de mensajes, pero para esta mejora conviene unificar:
+- toast de exito/error con autocierre a 3 segundos
+- estado de loading por card
+- estado de loading para "guardar todo"
+- estado de loading para "completar y descontar stock"
+
+10. Registrar atencion/servicio manualmente si conviene
+Esto si conviene.
+Es especialmente util para trabajos cargados despues de realizados o para registrar servicios hechos fuera del
+ flujo normal del turno online.
+
+Recomendacion:
+- crear un turno ya completado
+- source = "panel-manual"
+- serviceId + snapshots del servicio
+- fecha/hora elegidas por el usuario o boton "ahora"
+- ejecutar el mismo pipeline de descuento que un turno completado normal
+
+De esa forma no se duplica logica. (me parece perfecto)
+
+Enfoque recomendado de datos
+
+Coleccion stock:
+- name
+- quantity
+- stockType
+- unitEquivalent
+- remainingInCurrentUnit
+- brand
+- category
+- price
+- active
+- createdAt
+- updatedAt
+
+Coleccion servicios:
+- name
+- description
+- price
+- durationMinutes
+- publicVisible
+- associatedStock: [
+    {
+      stockId,
+      stockNameSnapshot,
+      stockTypeSnapshot,
+      unitEquivalentSnapshot,
+      amountPerService
+    }
+  ]
+- createdAt
+- updatedAt
+
+Coleccion turnos:
+- serviceId
+- serviceNameSnapshot
+- requestedStartAt
+- status
+- source
+- completedAt
+- stockAdjustmentResult: [
+    {
+      stockId,
+      stockNameSnapshot,
+      requestedAmount,
+      appliedAmount,
+      stockTypeSnapshot,
+      unitEquivalentSnapshot
+    }
+  ]
+- stockAdjustmentWarnings: []
+
+Fases recomendadas
+
+Fase 1. Definicion funcional y modelo de datos
+- Definir si el stock sera compartido por negocio o por profesional.
+- Cerrar estructura final de stock para unidad/gramos/mililitros.
+- Definir si la eliminacion de insumos sera bloqueada o soft-delete.
+- Definir formato exacto de associatedStock dentro de servicios.
+
+Fase 2. Mejora base de stock en admin-web
+- Agregar al formulario de stock:
+  - selector de tipo de stock
+  - input de equivalente por unidad
+- Agregar soporte visual y persistencia de esos campos.
+- Ajustar cards de stock para mostrar el tipo y el equivalente.
+- Agregar controles + / - con input intermedio.
+- Agregar boton guardar por card.
+- Agregar boton flotante "guardar todo".
+- Agregar estados de loading y toasts de exito/error.
+
+Fase 3. Asociaciones entre servicios e insumos
+- En servicios, agregar boton "productos asociados" dentro del panel de edicion/alta.
+- Renderizar overlay con buscador de insumos.
+- Permitir seleccionar insumos y cantidad consumida por servicio.
+- Guardar esas asociaciones en el documento del servicio.
+- En stock, agregar boton "servicios asociados".
+- Mostrar en reversa los servicios que consumen ese insumo.
+- Si se quiere editar desde stock, seguir actualizando la coleccion servicios, no stock.
+
+Fase 4. Backend seguro para completar y descontar stock
+- Crear funcion backend para completar un turno y descontar stock en una sola operacion.
+- Validar que el turno no este ya completado.
+- Validar asociaciones existentes.
+- Resolver descuentos parciales para gramos/mililitros usando remainingInCurrentUnit.
+- Persistir resumen del descuento dentro del turno.
+- Devolver al frontend el detalle para mostrar el overlay de confirmacion.
+
+Fase 5. Overlay de completado y flujo visual
+- Al marcar un turno como completado, abrir overlay de confirmacion.
+- Mostrar mini cards con cada insumo descontado y cantidad aplicada.
+- Mostrar warnings si algun insumo asociado ya no existe o no pudo descontarse por falta de stock.
+- Bloquear doble envio con spinner y estado disabled.
+
+Fase 6. Registrar atencion/servicio manual
+- En turnos, agregar boton "Registrar atencion/servicio".
+- Abrir overlay con:
+  - buscador de servicios
+  - fecha
+  - hora
+  - boton "ahora"
+- Crear turno ya completado
+- Ejecutar el mismo proceso de descuento automatico
+- Mostrar overlay final con resumen del movimiento generado
+
+Fase 7. Integridad, migracion y pruebas
+- Migrar documentos existentes de stock para completar stockType y unitEquivalent por defecto.
+- Agregar validaciones para referencias rotas.
+- Revisar reglas de Firestore si cambia el alcance del stock.
+- Probar:
+  - insumos por unidad
+  - insumos por gramos
+  - insumos por mililitros
+  - descuentos parciales
+  - descuentos que cruzan mas de una unidad
+  - guardar individual
+  - guardar todo
+  - eliminacion de insumo asociado
+  - carga manual de servicio completado
+
+Orden recomendado real de trabajo
+
+Si queres minimizar riesgo, yo lo haria asi:
+
+1. Modelo de stock nuevo
+2. UI de stock con + / -, guardar individual y guardar todo
+3. Asociaciones servicio -> insumos
+4. Backend transaccional para completar y descontar
+5. Overlay de confirmacion del descuento
+6. Registro manual de atencion/servicio
+7. Restricciones de borrado, migracion y endurecimiento final
+
+Respuesta corta a "si conviene"
+
+Si conviene.
+Pero no conviene hacerlo todo junto ni resolver el descuento desde frontend.
+La mejor implementacion es:
+- asociaciones guardadas en servicios
+- vista reversa desde stock
+- descuento de stock al completar desde backend/transaccion
+- soporte explicito para remanentes parciales en gramos y mililitros
+- implementacion por fases

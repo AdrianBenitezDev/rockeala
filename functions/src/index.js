@@ -160,6 +160,217 @@ function toMillis(value) {
   return Number.isNaN(parsedDate.getTime()) ? 0 : parsedDate.getTime();
 }
 
+function normalizePositiveNumber(value, fallback = 0) {
+  const parsedValue = Number(value);
+  return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : fallback;
+}
+
+function normalizeInventoryQuantity(value) {
+  return Math.max(0, Math.floor(Number(value) || 0));
+}
+
+function normalizeStockType(value) {
+  const normalizedValue = optionalString(value).toLowerCase();
+  return ["unidad", "gramos", "mililitros"].includes(normalizedValue)
+    ? normalizedValue
+    : "unidad";
+}
+
+function isMeasuredStockType(stockType) {
+  return stockType === "gramos" || stockType === "mililitros";
+}
+
+function getStockUnitEquivalent(stockData = {}) {
+  const stockType = normalizeStockType(stockData.stockType);
+
+  if (!isMeasuredStockType(stockType)) {
+    return 1;
+  }
+
+  return normalizePositiveNumber(stockData.unitEquivalent, 1);
+}
+
+function getStockRemainingInCurrentUnit(stockData = {}) {
+  const stockType = normalizeStockType(stockData.stockType);
+  const quantity = normalizeInventoryQuantity(stockData.quantity);
+
+  if (quantity <= 0) {
+    return 0;
+  }
+
+  if (!isMeasuredStockType(stockType)) {
+    return 1;
+  }
+
+  const unitEquivalent = getStockUnitEquivalent(stockData);
+  const remainingValue = Number(stockData.remainingInCurrentUnit);
+
+  if (Number.isFinite(remainingValue) && remainingValue > 0) {
+    return Math.min(unitEquivalent, remainingValue);
+  }
+
+  return unitEquivalent;
+}
+
+function normalizeServiceAssociationAmount(value, stockType = "unidad") {
+  if (normalizeStockType(stockType) === "unidad") {
+    const parsedValue = Number(value);
+    return Number.isFinite(parsedValue) && parsedValue > 0
+      ? Math.max(1, Math.round(parsedValue))
+      : 0;
+  }
+
+  const parsedValue = Number(value);
+  return Number.isFinite(parsedValue) && parsedValue > 0
+    ? Math.round(parsedValue * 100) / 100
+    : 0;
+}
+
+function normalizeServiceAssociatedStockEntry(entry = {}) {
+  const stockId = optionalString(entry.stockId);
+
+  if (!stockId) {
+    return null;
+  }
+
+  const stockTypeSnapshot = normalizeStockType(entry.stockTypeSnapshot);
+  const amountPerService = normalizeServiceAssociationAmount(entry.amountPerService, stockTypeSnapshot);
+
+  if (amountPerService <= 0) {
+    return null;
+  }
+
+  return {
+    stockId,
+    stockNameSnapshot: optionalString(entry.stockNameSnapshot) || "Insumo",
+    stockTypeSnapshot,
+    unitEquivalentSnapshot: isMeasuredStockType(stockTypeSnapshot)
+      ? normalizePositiveNumber(entry.unitEquivalentSnapshot, 1)
+      : 1,
+    amountPerService
+  };
+}
+
+function normalizeServiceAssociatedStock(entries = []) {
+  if (!Array.isArray(entries)) {
+    return [];
+  }
+
+  const normalizedEntries = [];
+  const seenIds = new Set();
+
+  entries.forEach((entry) => {
+    const normalizedEntry = normalizeServiceAssociatedStockEntry(entry);
+
+    if (!normalizedEntry || seenIds.has(normalizedEntry.stockId)) {
+      return;
+    }
+
+    normalizedEntries.push(normalizedEntry);
+    seenIds.add(normalizedEntry.stockId);
+  });
+
+  return normalizedEntries;
+}
+
+function buildStockUpdatePayload(stockData = {}, quantity, remainingInCurrentUnit) {
+  const stockType = normalizeStockType(stockData.stockType);
+  const normalizedQuantity = normalizeInventoryQuantity(quantity);
+
+  return {
+    quantity: normalizedQuantity,
+    stockType,
+    unitEquivalent: getStockUnitEquivalent(stockData),
+    remainingInCurrentUnit: normalizedQuantity > 0
+      ? (isMeasuredStockType(stockType)
+        ? Math.max(0, Math.round(Number(remainingInCurrentUnit || 0) * 100) / 100)
+        : 1)
+      : 0,
+    updatedAt: FieldValue.serverTimestamp()
+  };
+}
+
+function applyStockConsumption(stockData = {}, associationEntry = {}) {
+  const stockType = normalizeStockType(stockData.stockType || associationEntry.stockTypeSnapshot);
+  const requestedAmount = normalizeServiceAssociationAmount(associationEntry.amountPerService, stockType);
+  const quantity = normalizeInventoryQuantity(stockData.quantity);
+  const stockNameSnapshot = optionalString(stockData.name) || associationEntry.stockNameSnapshot || "Insumo";
+  const unitEquivalent = isMeasuredStockType(stockType)
+    ? normalizePositiveNumber(stockData.unitEquivalent ?? associationEntry.unitEquivalentSnapshot, 1)
+    : 1;
+
+  const baseResult = {
+    stockId: associationEntry.stockId,
+    stockNameSnapshot,
+    requestedAmount,
+    appliedAmount: 0,
+    stockTypeSnapshot: stockType,
+    unitEquivalentSnapshot: unitEquivalent
+  };
+
+  if (requestedAmount <= 0) {
+    return {
+      result: baseResult,
+      warning: `${stockNameSnapshot} tiene una cantidad asociada invalida y no se desconto.`
+    };
+  }
+
+  if (quantity <= 0) {
+    return {
+      result: baseResult,
+      warning: `${stockNameSnapshot} no tiene stock disponible para descontar.`
+    };
+  }
+
+  if (!isMeasuredStockType(stockType)) {
+    const appliedAmount = Math.min(quantity, requestedAmount);
+    const nextQuantity = Math.max(0, quantity - appliedAmount);
+
+    return {
+      result: {
+        ...baseResult,
+        appliedAmount,
+        quantityAfter: nextQuantity,
+        remainingInCurrentUnitAfter: nextQuantity > 0 ? 1 : 0
+      },
+      update: buildStockUpdatePayload(stockData, nextQuantity, nextQuantity > 0 ? 1 : 0),
+      warning: appliedAmount < requestedAmount
+        ? `${stockNameSnapshot} no tenia suficientes unidades para cubrir el descuento completo.`
+        : ""
+    };
+  }
+
+  let remainingToApply = requestedAmount;
+  let currentQuantity = quantity;
+  let currentRemaining = getStockRemainingInCurrentUnit(stockData);
+  let appliedAmount = 0;
+
+  while (remainingToApply > 0 && currentQuantity > 0) {
+    const consumeAmount = Math.min(currentRemaining, remainingToApply);
+    currentRemaining = Math.max(0, Math.round((currentRemaining - consumeAmount) * 100) / 100);
+    remainingToApply = Math.max(0, Math.round((remainingToApply - consumeAmount) * 100) / 100);
+    appliedAmount = Math.round((appliedAmount + consumeAmount) * 100) / 100;
+
+    if (currentRemaining <= 0) {
+      currentQuantity -= 1;
+      currentRemaining = currentQuantity > 0 ? unitEquivalent : 0;
+    }
+  }
+
+  return {
+    result: {
+      ...baseResult,
+      appliedAmount,
+      quantityAfter: currentQuantity,
+      remainingInCurrentUnitAfter: currentQuantity > 0 ? currentRemaining : 0
+    },
+    update: buildStockUpdatePayload(stockData, currentQuantity, currentQuantity > 0 ? currentRemaining : 0),
+    warning: appliedAmount < requestedAmount
+      ? `${stockNameSnapshot} no tenia suficiente contenido para cubrir el descuento completo.`
+      : ""
+  };
+}
+
 function translateMembershipRole(role) {
   const normalizedRole = optionalString(role).toLowerCase();
 
@@ -867,6 +1078,129 @@ async function getService(tenantId, serviceId, adminId) {
   };
 }
 
+async function getAdminOwnedService(tenantId, serviceId, adminId) {
+  const serviceSnapshot = await tenantCollection(tenantId, "servicios").doc(serviceId).get();
+
+  if (!serviceSnapshot.exists) {
+    throw new HttpsError("not-found", "El servicio solicitado no existe.");
+  }
+
+  const serviceData = serviceSnapshot.data() || {};
+
+  if (optionalString(serviceData.adminId) !== optionalString(adminId)) {
+    throw new HttpsError("failed-precondition", "El servicio no pertenece al administrador actual.");
+  }
+
+  return {
+    id: serviceSnapshot.id,
+    tenantId,
+    ...serviceData
+  };
+}
+
+async function completeAppointmentInTransaction(transaction, {
+  tenantId,
+  appointmentRef,
+  appointmentData = {},
+  actingAdmin,
+  authUid,
+  completedAt = Timestamp.now(),
+  baseAppointmentPayload = {}
+} = {}) {
+  const warnings = [];
+  const stockAdjustmentResult = [];
+  let serviceRecipeSnapshot = normalizeServiceAssociatedStock(appointmentData.serviceRecipeSnapshot || []);
+  const serviceId = optionalString(appointmentData.serviceId);
+
+  if (serviceId) {
+    const serviceRef = tenantCollection(tenantId, "servicios").doc(serviceId);
+    const serviceSnapshot = await transaction.get(serviceRef);
+
+    if (serviceSnapshot.exists) {
+      const serviceData = serviceSnapshot.data() || {};
+      serviceRecipeSnapshot = normalizeServiceAssociatedStock(serviceData.associatedStock || []);
+
+      if (
+        optionalString(serviceData.adminId)
+        && optionalString(appointmentData.adminId)
+        && optionalString(serviceData.adminId) !== optionalString(appointmentData.adminId)
+      ) {
+        warnings.push("El servicio asociado pertenece a otro profesional. Se intento descontar solo sobre el stock referenciado.");
+      }
+    } else if (serviceRecipeSnapshot.length === 0) {
+      warnings.push("El servicio asociado ya no existe. El turno se completo sin descontar stock.");
+    }
+  } else if (serviceRecipeSnapshot.length === 0) {
+    warnings.push("El turno no tiene un servicio asociado. Se completo sin descontar stock.");
+  }
+
+  for (const associationEntry of serviceRecipeSnapshot) {
+    const stockRef = tenantCollection(tenantId, "stock").doc(associationEntry.stockId);
+    const stockSnapshot = await transaction.get(stockRef);
+
+    if (!stockSnapshot.exists) {
+      stockAdjustmentResult.push({
+        stockId: associationEntry.stockId,
+        stockNameSnapshot: associationEntry.stockNameSnapshot,
+        requestedAmount: associationEntry.amountPerService,
+        appliedAmount: 0,
+        stockTypeSnapshot: associationEntry.stockTypeSnapshot,
+        unitEquivalentSnapshot: associationEntry.unitEquivalentSnapshot
+      });
+      warnings.push(`${associationEntry.stockNameSnapshot || "Un insumo"} ya no existe en stock y no se pudo descontar.`);
+      continue;
+    }
+
+    const stockData = stockSnapshot.data() || {};
+
+    if (
+      optionalString(stockData.adminId)
+      && optionalString(appointmentData.adminId)
+      && optionalString(stockData.adminId) !== optionalString(appointmentData.adminId)
+    ) {
+      stockAdjustmentResult.push({
+        stockId: associationEntry.stockId,
+        stockNameSnapshot: optionalString(stockData.name) || associationEntry.stockNameSnapshot,
+        requestedAmount: associationEntry.amountPerService,
+        appliedAmount: 0,
+        stockTypeSnapshot: normalizeStockType(stockData.stockType || associationEntry.stockTypeSnapshot),
+        unitEquivalentSnapshot: getStockUnitEquivalent(stockData)
+      });
+      warnings.push(`${optionalString(stockData.name) || associationEntry.stockNameSnapshot || "Un insumo"} pertenece a otro profesional y no se desconto.`);
+      continue;
+    }
+
+    const adjustment = applyStockConsumption(stockData, associationEntry);
+    stockAdjustmentResult.push(adjustment.result);
+
+    if (adjustment.warning) {
+      warnings.push(adjustment.warning);
+    }
+
+    if (adjustment.update) {
+      transaction.set(stockRef, adjustment.update, { merge: true });
+    }
+  }
+
+  transaction.set(appointmentRef, {
+    ...baseAppointmentPayload,
+    status: "completed",
+    completedAt,
+    completedByAdminId: authUid,
+    completedByName: optionalString(actingAdmin.displayName),
+    serviceRecipeSnapshot,
+    stockAdjustmentResult,
+    stockAdjustmentWarnings: warnings,
+    updatedAt: completedAt
+  }, { merge: true });
+
+  return {
+    stockAdjustmentResult,
+    stockAdjustmentWarnings: warnings,
+    serviceRecipeSnapshot
+  };
+}
+
 async function findExistingClient(tenantId, phoneSearch, emailSearch) {
   if (phoneSearch) {
     const phoneSnapshot = await tenantCollection(tenantId, "clientes")
@@ -1082,6 +1416,8 @@ exports.updateTenantSettings = onCall(callableRuntimeOptions, async (request) =>
     timezone: requiredString(payload.timezone || currentTenant.timezone || defaultSalonTimeZone, "timezone"),
     whatsAppPhone: optionalString(payload.whatsAppPhone),
     whatsAppMessage: optionalString(payload.whatsAppMessage),
+    address: optionalString(payload.address),
+    googleMapsUrl: optionalString(payload.googleMapsUrl),
     publicEnabled: payload.publicEnabled !== false,
     adminEnabled: payload.adminEnabled !== false
   };
@@ -1497,6 +1833,151 @@ exports.submitAppointmentRequest = onCall(callableRuntimeOptions, async (request
     tenantId,
     appointmentId: appointmentRef.id,
     message: "Solicitud registrada. El panel administrador podra confirmarla."
+  };
+});
+
+exports.completeAppointmentWithStock = onCall(callableRuntimeOptions, async (request) => {
+  const tenantId = requiredTenantId(request.data?.tenantId);
+  const appointmentId = requiredString(request.data?.appointmentId, "appointmentId");
+
+  if (!request.auth?.uid) {
+    throw new HttpsError("unauthenticated", "Debes iniciar sesion para completar turnos.");
+  }
+
+  const actingAdmin = await getOwnAdminProfile(tenantId, request.auth.uid);
+  const completedAt = Timestamp.now();
+  const completedAtIso = completedAt.toDate().toISOString();
+  const authEmail = request.auth.token?.email || "";
+
+  const transactionResult = await db.runTransaction(async (transaction) => {
+    const appointmentRef = tenantCollection(tenantId, "turnos").doc(appointmentId);
+    const appointmentSnapshot = await transaction.get(appointmentRef);
+
+    if (!appointmentSnapshot.exists) {
+      throw new HttpsError("not-found", "No existe el turno indicado.");
+    }
+
+    const appointmentData = appointmentSnapshot.data() || {};
+
+    if (optionalString(appointmentData.tenantId) !== tenantId) {
+      throw new HttpsError("failed-precondition", "El turno indicado no pertenece a este negocio.");
+    }
+
+    if (
+      optionalString(appointmentData.adminId) !== request.auth.uid
+      && !canManageAdminAccess(actingAdmin, authEmail)
+    ) {
+      throw new HttpsError("permission-denied", "Tu cuenta no tiene permiso para completar este turno.");
+    }
+
+    const currentStatus = optionalString(appointmentData.status).toLowerCase();
+
+    if (currentStatus === "completed") {
+      throw new HttpsError("failed-precondition", "Este turno ya estaba completado.");
+    }
+
+    if (currentStatus === "cancelled") {
+      throw new HttpsError("failed-precondition", "No puedes completar un turno cancelado.");
+    }
+
+    return completeAppointmentInTransaction(transaction, {
+      tenantId,
+      appointmentRef,
+      appointmentData,
+      actingAdmin,
+      authUid: request.auth.uid,
+      completedAt
+    });
+  });
+
+  return {
+    ok: true,
+    tenantId,
+    appointmentId,
+    status: "completed",
+    completedAt: completedAtIso,
+    stockAdjustmentResult: transactionResult.stockAdjustmentResult,
+    stockAdjustmentWarnings: transactionResult.stockAdjustmentWarnings,
+    serviceRecipeSnapshot: transactionResult.serviceRecipeSnapshot,
+    message: "Turno completado y stock actualizado."
+  };
+});
+
+exports.registerCompletedAppointmentWithStock = onCall(callableRuntimeOptions, async (request) => {
+  const tenantId = requiredTenantId(request.data?.tenantId);
+  const serviceId = requiredString(request.data?.serviceId, "serviceId");
+  const requestedStartAtRaw = requiredString(request.data?.requestedStartAt, "requestedStartAt");
+
+  if (!request.auth?.uid) {
+    throw new HttpsError("unauthenticated", "Debes iniciar sesion para registrar una atencion.");
+  }
+
+  const actingAdmin = await getOwnAdminProfile(tenantId, request.auth.uid);
+  const service = await getAdminOwnedService(tenantId, serviceId, request.auth.uid);
+  const requestedDate = new Date(requestedStartAtRaw);
+
+  if (Number.isNaN(requestedDate.getTime())) {
+    throw new HttpsError("invalid-argument", "requestedStartAt debe ser una fecha ISO valida.");
+  }
+
+  const completedAt = Timestamp.now();
+  const completedAtIso = completedAt.toDate().toISOString();
+  const appointmentRef = tenantCollection(tenantId, "turnos").doc();
+  const clientName = optionalString(request.data?.clientName) || "Atencion manual";
+  const notes = optionalString(request.data?.notes);
+  const estimatedDurationMinutes = Number(service.durationMinutes || 0);
+
+  const transactionResult = await db.runTransaction(async (transaction) => completeAppointmentInTransaction(transaction, {
+    tenantId,
+    appointmentRef,
+    appointmentData: {
+      tenantId,
+      adminId: request.auth.uid,
+      serviceId: service.id,
+      serviceRecipeSnapshot: normalizeServiceAssociatedStock(service.associatedStock || [])
+    },
+    actingAdmin,
+    authUid: request.auth.uid,
+    completedAt,
+    baseAppointmentPayload: {
+      tenantId,
+      adminId: request.auth.uid,
+      adminDisplayName: optionalString(actingAdmin.displayName),
+      professionalName: optionalString(actingAdmin.displayName),
+      clientName,
+      clientSnapshot: {
+        fullName: clientName,
+        phone: "",
+        email: ""
+      },
+      serviceId: service.id,
+      serviceNameSnapshot: optionalString(service.name),
+      serviceAreaSnapshot: optionalString(service.area),
+      requestedStartAt: Timestamp.fromDate(requestedDate),
+      estimatedDurationMinutes,
+      source: "panel-manual",
+      notes,
+      createdAt: completedAt
+    }
+  }));
+
+  return {
+    ok: true,
+    tenantId,
+    appointmentId: appointmentRef.id,
+    status: "completed",
+    source: "panel-manual",
+    requestedStartAt: requestedDate.toISOString(),
+    completedAt: completedAtIso,
+    clientName,
+    serviceId: service.id,
+    serviceNameSnapshot: optionalString(service.name),
+    serviceAreaSnapshot: optionalString(service.area),
+    estimatedDurationMinutes,
+    stockAdjustmentResult: transactionResult.stockAdjustmentResult,
+    stockAdjustmentWarnings: transactionResult.stockAdjustmentWarnings,
+    serviceRecipeSnapshot: transactionResult.serviceRecipeSnapshot,
+    message: "Atencion registrada y stock actualizado."
   };
 });
 

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20260730-profesionales-row">
 </head>
 <body>
   <div class="section-banner">
@@ -158,23 +158,11 @@
 
       <section class="section section-booking page-section" id="turnos" data-section-id="turnos" hidden>
         <div class="section-heading">
-          <p class="eyebrow">Turnos</p>
-          <h3>Solicit&aacute; tu turno desde la web y eleg&iacute; el momento que mejor te quede.</h3>
-          <p class="section-copy">
-            Primero eleg&iacute;s el servicio, despu&eacute;s el d&iacute;a y el horario, y al final nos dej&aacute;s tus datos para confirmar tu solicitud.
-          </p>
+          <h3>Solicit&aacute; tu turno Online</h3>
         </div>
 
         <div class="booking-layout">
           <form class="booking-form booking-form--enhanced" id="booking-form">
-            <div class="booking-intro">
-              <p class="eyebrow">Solicitud guiada</p>
-              <h3>Eleg&iacute; tu servicio, el d&iacute;a y el horario antes de completar tus datos.</h3>
-              <p>
-                La disponibilidad te ayuda a encontrar una opci&oacute;n c&oacute;moda y &aacute;gil para tu pr&oacute;xima visita.
-              </p>
-            </div>
-
             <div class="booking-step-grid">
               <article class="booking-step">
                 <div class="booking-step__header">
@@ -306,28 +294,19 @@
 
     <footer class="site-footer">
       <div class="site-footer__brand">
-        <p class="eyebrow">Salon</p>
         <h3>Salon</h3>
         <p>Peluquer&iacute;a &middot; Manicura &middot; Depilaci&oacute;n &middot; Est&eacute;tica</p>
       </div>
 
       <div class="site-footer__column">
-        <h3>Servicios</h3>
-        <p>Peluquer&iacute;a &middot; Manicura &middot; Depilaci&oacute;n &middot; Est&eacute;tica</p>
-      </div>
-
-      <nav class="site-footer__column" aria-label="Accesos rapidos">
-        <h3>Accesos r&aacute;pidos</h3>
-        <button type="button" class="site-footer__link-button" data-section-target="inicio">Inicio</button>
-        <button type="button" class="site-footer__link-button" data-section-target="servicios">Servicios</button>
-        <button type="button" class="site-footer__link-button" data-section-target="precios">Precios</button>
-        <button type="button" class="site-footer__link-button" data-section-target="turnos">Turnos</button>
-      </nav>
-
-      <div class="site-footer__column">
         <h3>Horarios</h3>
         <p>Martes a s&aacute;bado de 10 a 20 hs</p>
-        <p>Reserv&aacute; tu turno online y te respondemos a la brevedad.</p>
+      </div>
+
+      <div class="site-footer__column" id="footer-location-block" hidden>
+        <h3>Ubicaci&oacute;n</h3>
+        <p id="footer-address"></p>
+        <a id="footer-maps-link" href="#" target="_blank" rel="noreferrer noopener" hidden>Ver en Google Maps</a>
       </div>
 
       <div class="site-footer__column" id="footer-contact-block" hidden>
@@ -336,7 +315,7 @@
       </div>
 
       <div class="site-footer__legal">
-        <span>&copy; 2026. Todos los derechos reservados.</span>
+        <span>&copy; AgendaSimple 2026. Todos los derechos reservados.</span>
       </div>
     </footer>
   </div>
@@ -356,6 +335,6 @@
     </span>
   </a>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=20260730-footer-ubicacion"></script>
 </body>
 </html>

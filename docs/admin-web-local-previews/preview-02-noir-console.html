@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Web Preview 02 - Noir Console</title>
+  <style>
+    :root {
+      --bg: #090909;
+      --panel: #111111;
+      --panel-2: #151515;
+      --ink: #f7f4f1;
+      --muted: #b8b1ab;
+      --line: #2d2d2d;
+      --accent: #d1001f;
+      --accent-soft: rgba(209, 0, 31, 0.16);
+      --shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+      --radius: 26px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top right, rgba(209, 0, 31, 0.22), transparent 25%),
+        radial-gradient(circle at bottom left, rgba(255, 255, 255, 0.05), transparent 22%),
+        var(--bg);
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button, input { font: inherit; }
+
+    .layout {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 88px minmax(0, 1fr);
+    }
+
+    .rail {
+      border-right: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.34);
+      padding: 18px 14px;
+      display: grid;
+      align-content: start;
+      gap: 16px;
+    }
+
+    .rail-mark {
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, var(--accent), #4b000c);
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.08), 0 16px 36px rgba(209, 0, 31, 0.32);
+    }
+
+    .rail a {
+      display: grid;
+      place-items: center;
+      width: 58px;
+      height: 58px;
+      border-radius: 18px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .rail a.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      box-shadow: 0 0 24px rgba(209, 0, 31, 0.34);
+    }
+
+    .main {
+      padding: 22px;
+      display: grid;
+      gap: 18px;
+    }
+
+    .topbar,
+    .hero,
+    .panel,
+    .metric,
+    .card,
+    .stock-card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0)), var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .topbar {
+      padding: 18px 20px;
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .topbar strong {
+      display: block;
+      font-size: 22px;
+    }
+
+    .topbar span,
+    .hero p,
+    .panel p,
+    .card p,
+    .stock-card p {
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(209, 0, 31, 0.4);
+      color: #fff;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 700;
+    }
+
+    .hero {
+      padding: 26px;
+      background:
+        linear-gradient(135deg, rgba(209,0,31,0.2), rgba(255,255,255,0.02)),
+        linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0)),
+        var(--panel);
+    }
+
+    .eyebrow {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: #ff7b8d;
+      font-weight: 700;
+    }
+
+    .hero h1,
+    .panel h2 {
+      margin: 10px 0 8px;
+      line-height: 0.95;
+    }
+
+    .hero h1 {
+      font-size: clamp(34px, 4vw, 60px);
+      max-width: 11ch;
+    }
+
+    .switcher,
+    .metrics,
+    .split,
+    .grid {
+      display: grid;
+      gap: 16px;
+    }
+
+    .switcher {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .switcher a {
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+
+    .switcher a.active {
+      color: #fff;
+      border-color: rgba(209, 0, 31, 0.5);
+      box-shadow: inset 0 0 0 1px rgba(209, 0, 31, 0.4);
+      background: linear-gradient(135deg, rgba(209, 0, 31, 0.24), rgba(17, 17, 17, 1));
+    }
+
+    .metrics {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .metric,
+    .panel,
+    .card,
+    .stock-card {
+      padding: 20px;
+    }
+
+    .metric strong {
+      display: block;
+      margin: 14px 0 6px;
+      font-size: 36px;
+    }
+
+    .view { display: none; gap: 16px; }
+    .view.active { display: grid; }
+
+    .split {
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    }
+
+    .panel-head,
+    .card-head,
+    .stock-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: start;
+      margin-bottom: 14px;
+    }
+
+    .grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .button,
+    .field,
+    .section-tab {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--panel-2);
+      color: var(--ink);
+    }
+
+    .button {
+      padding: 11px 14px;
+      font-weight: 700;
+    }
+
+    .button.primary {
+      border-color: rgba(209, 0, 31, 0.56);
+      background: linear-gradient(135deg, rgba(209, 0, 31, 0.28), rgba(54, 0, 8, 0.92));
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .field {
+      width: 100%;
+      padding: 12px 14px;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .section-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .section-tab {
+      padding: 12px 14px;
+      color: var(--muted);
+    }
+
+    .section-tab.active {
+      color: #fff;
+      border-color: rgba(209, 0, 31, 0.56);
+      box-shadow: 0 0 22px rgba(209, 0, 31, 0.18);
+    }
+
+    .stock-adjuster {
+      display: grid;
+      grid-template-columns: 42px 1fr 42px;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .stock-adjuster input {
+      text-align: center;
+      padding: 10px;
+      background: #090909;
+      color: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+
+    .stock-range {
+      margin-top: 12px;
+      padding: 14px;
+      border-radius: 18px;
+      border: 1px solid rgba(209, 0, 31, 0.32);
+      background: rgba(209, 0, 31, 0.08);
+    }
+
+    .stock-range input {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    @media (max-width: 1040px) {
+      .layout { grid-template-columns: 1fr; }
+      .rail {
+        grid-auto-flow: column;
+        overflow: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .switcher,
+      .metrics,
+      .split,
+      .grid,
+      .row-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="rail">
+      <div class="rail-mark"></div>
+      <a class="active" href="#panel" data-section-link="panel">Panel</a>
+      <a href="#turnos" data-section-link="turnos">Turnos</a>
+      <a href="#servicios" data-section-link="servicios">Servicios</a>
+      <a href="#stock" data-section-link="stock">Stock</a>
+      <a href="#clientes" data-section-link="clientes">Clientes</a>
+      <a href="#configuraciones" data-section-link="configuraciones">Config</a>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <strong>Studio Amapola / Noir Console</strong>
+          <span>Lectura intensa para operaciones, alertas y movimientos de stock en tiempo real.</span>
+        </div>
+        <span class="pill">Preview local</span>
+      </header>
+
+      <nav class="switcher">
+        <a href="preview-01-editorial.html">01 Editorial</a>
+        <a class="active" href="preview-02-noir-console.html">02 Noir Console</a>
+        <a href="preview-03-clean-cards.html">03 Clean Cards</a>
+        <a href="preview-04-brutalist-signals.html">04 Brutalist Signals</a>
+      </nav>
+
+      <section class="hero">
+        <span class="eyebrow">Admin Web / Estilo alternativo</span>
+        <h1>Un lenguaje mas tecnico para una operacion intensa.</h1>
+        <p>Esta variante conserva la arquitectura del panel actual, pero la transforma en una interfaz mas oscura, de alto contraste y con foco en estados, monitoreo y comandos rapidos.</p>
+      </section>
+
+      <section class="view active" data-view="panel">
+        <div class="metrics">
+          <article class="metric"><span class="eyebrow">Turnos hoy</span><strong>18</strong><p>2 en espera de confirmacion.</p></article>
+          <article class="metric"><span class="eyebrow">Alertas</span><strong>04</strong><p>1 insumo sin stock y 3 en rango bajo.</p></article>
+          <article class="metric"><span class="eyebrow">Servicios</span><strong>12</strong><p>9 visibles para la web publica.</p></article>
+          <article class="metric"><span class="eyebrow">Recetas</span><strong>27</strong><p>Vinculos servicio-insumo activos.</p></article>
+        </div>
+
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Agenda</span><h2>Linea de actividad</h2></div><span class="pill">Live</span></div>
+            <div class="grid">
+              <article class="card"><div class="card-head"><strong>10:00</strong><span class="pill">Confirmado</span></div><p>Julieta Campos / Glow Reset Facial / Cabina 1</p></article>
+              <article class="card"><div class="card-head"><strong>12:45</strong><span class="pill">Completo</span></div><p>Registro manual con descuento de 60 g de arcilla blanca.</p></article>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Comandos</span><h2>Flujo corto</h2></div><span class="pill">Ops</span></div>
+            <div class="actions">
+              <button class="button primary">Registrar servicio</button>
+              <button class="button">Nueva receta</button>
+              <button class="button">Guardar todo stock</button>
+              <button class="button">Ver inconsistencias</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" data-view="turnos">
+        <article class="panel">
+          <div class="panel-head"><div><span class="eyebrow">Turnos</span><h2>Bloques del dia</h2></div><span class="pill">Martes</span></div>
+          <div class="grid">
+            <article class="card"><div class="card-head"><strong>09:30 / Camila Luna</strong><span class="pill">Pendiente</span></div><p>Hydra lips + seguimiento a 30 dias.</p><div class="actions"><button class="button primary">Confirmar</button><button class="button">Reprogramar</button></div></article>
+            <article class="card"><div class="card-head"><strong>16:20 / Nadia Costa</strong><span class="pill">Completo</span></div><p>Se descontaron 120 ml de locion y 1 unidad de mascara.</p><div class="actions"><button class="button">Ver detalle</button></div></article>
+          </div>
+        </article>
+      </section>
+
+      <section class="view" data-view="servicios">
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Editor</span><h2>Crear servicio</h2></div><span class="pill">Draft</span></div>
+            <div class="row-2"><input class="field" value="Scalp Detox Lab"><input class="field" value="$19800"></div>
+            <div class="row-2"><input class="field" value="45 min"><input class="field" value="Capilar"></div>
+            <input class="field" value="Busca y asocia insumos para descontar al completar">
+            <div class="actions"><button class="button primary">Guardar</button><button class="button">Productos asociados</button><button class="button">Cancelar</button></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Catalogo</span><h2>Servicios activos</h2></div><span class="pill">12</span></div>
+            <div class="grid">
+              <article class="card"><div class="card-head"><strong>Glow Reset Facial</strong><span class="pill">3 insumos</span></div><p>Gel conductor, locion micelar, mascara calmante.</p></article>
+              <article class="card"><div class="card-head"><strong>Peeling Soft Lab</strong><span class="pill">2 insumos</span></div><p>Acido suave y mascara post tratamiento.</p></article>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" data-view="stock">
+        <article class="panel">
+          <div class="panel-head"><div><span class="eyebrow">Stock</span><h2>Control de insumos</h2></div><span class="pill">4 drafts</span></div>
+          <div class="grid">
+            <article class="stock-card">
+              <div class="stock-head"><div><strong>Oxidante 20 vol</strong><p>900 ml por unidad / 420 ml abiertos</p></div><span class="pill">6 u.</span></div>
+              <div class="stock-adjuster"><button class="button">-</button><input value="6"><button class="button">+</button></div>
+              <div class="stock-range"><p>Remanente de la unidad abierta</p><input type="range" min="1" max="900" value="420"></div>
+              <div class="actions"><button class="button primary">Guardar</button><button class="button">Servicios asociados</button></div>
+            </article>
+            <article class="stock-card">
+              <div class="stock-head"><div><strong>Arcilla blanca</strong><p>500 g por unidad / 180 g abiertos</p></div><span class="pill">3 u.</span></div>
+              <div class="stock-adjuster"><button class="button">-</button><input value="3"><button class="button">+</button></div>
+              <div class="stock-range"><p>Remanente de la unidad abierta</p><input type="range" min="1" max="500" value="180"></div>
+              <div class="actions"><button class="button primary">Guardar</button><button class="button">Guardar todo</button></div>
+            </article>
+          </div>
+        </article>
+      </section>
+
+      <section class="view" data-view="clientes">
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Base</span><h2>Clientes del negocio</h2></div><span class="pill">67</span></div>
+            <input class="field" value="Buscar cliente, telefono o nota">
+            <div class="grid">
+              <article class="card"><div class="card-head"><strong>Sofia Arce</strong><span class="pill">Frecuente</span></div><p>Ultima visita hace 5 dias. Compra combinada de servicio + retail.</p></article>
+              <article class="card"><div class="card-head"><strong>Paula Mendez</strong><span class="pill">Nueva</span></div><p>Registro reciente. Pendiente de seguimiento a las 3 semanas.</p></article>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Perfil</span><h2>Ficha operativa</h2></div><span class="pill">Open</span></div>
+            <p>Cliente: Sofia Arce</p>
+            <p>Observaciones: piel sensible, prefiere horarios de manana y suele reservar 2 turnos juntos.</p>
+            <p>Servicios usados: Glow Reset Facial, LED Calm, Hydra lips.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" data-view="configuraciones">
+        <div class="split">
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Tenant</span><h2>Configuracion general</h2></div><span class="pill">Core</span></div>
+            <div class="row-2"><input class="field" value="Studio Amapola"><input class="field" value="America/Argentina/Buenos_Aires"></div>
+            <input class="field" value="Martes a sabado / 10:00 a 20:00 / reservas web activas">
+            <div class="actions"><button class="button primary">Guardar</button><button class="button">Probar sitio</button></div>
+          </article>
+          <article class="panel">
+            <div class="panel-head"><div><span class="eyebrow">Acceso</span><h2>Usuarios y roles</h2></div><span class="pill">5 activos</span></div>
+            <div class="grid">
+              <article class="card"><div class="card-head"><strong>Luciana owner</strong><span class="pill">Owner</span></div><p>Acceso completo al panel y a configuraciones.</p></article>
+              <article class="card"><div class="card-head"><strong>Carla cabina</strong><span class="pill">Staff</span></div><p>Registro de turnos, clientes y atenciones manuales.</p></article>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const links = document.querySelectorAll("[data-section-link]");
+    const views = document.querySelectorAll("[data-view]");
+
+    function setSection(id) {
+      views.forEach((view) => view.classList.toggle("active", view.dataset.view === id));
+      links.forEach((link) => link.classList.toggle("active", link.dataset.sectionLink === id));
+    }
+
+    links.forEach((link) => {
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        const sectionId = link.dataset.sectionLink;
+        setSection(sectionId);
+        window.location.hash = sectionId;
+      });
+    });
+
+    setSection(window.location.hash.replace("#", "") || "panel");
+  </script>
+</body>
+</html>

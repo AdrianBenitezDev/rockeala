@@ -7,7 +7,7 @@ export const publicSiteConfig = {
   defaultBrandName: "Salon",
   defaultPageTitle: "Salon | Servicios y turnos",
   salonImage: {
-    src: "/source/img.webp",
+    src: "/branding/rockeala/salon.webp",
     alt: "Espacio del salon listo para recibirte."
   },
   whatsAppPhone: "",
