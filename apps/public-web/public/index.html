@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Salon | Servicios y turnos</title>
+  <title>AgendaSimple | Servicios y turnos</title>
+  <meta name="description" content="Conocé los servicios, precios y disponibilidad del salón. Solicitá tu turno online de manera simple.">
   <link rel="icon" type="image/svg+xml" href="/app-icon-black.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,16 +16,16 @@
     
     <div class="section-banner__notice">
       <button type="button" class="section-banner__brand" data-section-target="inicio">
-        <strong>Salon</strong>
-        <span>Martes a s&aacute;bado - 10 a 20 hs</span>
+        <strong id="public-business-name" data-business-name>Tu salón</strong>
+        <span id="public-business-hours">Martes a sábado · 10 a 20 hs</span>
       </button>
 
-      <div class="section-banner__nav" aria-label="Navegaci&oacute;n principal">
-        <button type="button" class="section-banner__link" data-section-target="inicio">Inicio</button>
-        <button type="button" class="section-banner__link is-active" data-section-target="precios">Precios</button>
+      <div class="section-banner__nav" aria-label="Navegación principal">
+        <button type="button" class="section-banner__link is-active" data-section-target="inicio">Inicio</button>
+        <button type="button" class="section-banner__link" data-section-target="precios">Precios</button>
         <button type="button" class="section-banner__link" data-section-target="servicios">Servicios</button>
         <button type="button" class="section-banner__link" data-section-target="turnos">Turnos</button>
-        <button type="button" class="section-banner__link" data-section-target="salon">Sal&oacute;n</button>
+        <button type="button" class="section-banner__link" data-section-target="salon">Salón</button>
         <button type="button" class="section-banner__link" data-section-target="productos">Productos</button>
       </div>
     </div>
@@ -35,48 +36,49 @@
   </div>
 
   <div class="page-shell">
-    <header class="hero page-section" id="inicio" data-section-id="inicio" hidden>
+    <header class="hero page-section" id="inicio" data-section-id="inicio">
       <div class="hero-copy">
-        <p class="eyebrow">Salon</p>
-        <h3>Peluquer&iacute;a, manicura y est&eacute;tica en un solo lugar</h3>
+        <p class="eyebrow">Peluquería · Manicura · Estética</p>
+        <h1 class="visually-hidden"><span data-business-name>Tu salón</span>: servicios de belleza y turnos online</h1>
+        <h3>Tu momento para renovarte empieza en <span data-business-name>tu salón</span></h3>
         <p class="lead">
-          Reserv&aacute; tu turno de martes a s&aacute;bado de 10 a 20 hs. Conoc&eacute; nuestros servicios, precios y disponibilidad desde la web.
+          Encontrá todos tus servicios de belleza en un mismo lugar. Consultá precios, conocé a nuestras profesionales y solicitá tu turno online de manera simple.
         </p>
         <div class="hero-actions">
-          <button type="button" class="button button-primary" data-section-target="turnos">Reservar Turno</button>
-          <button type="button" class="button button-secondary" data-section-target="precios">Ver precios</button>
+          <button type="button" class="button button-primary" data-section-target="turnos">Solicitar turno</button>
+          <button type="button" class="button button-secondary" data-section-target="precios">Ver servicios y precios</button>
         </div>
-        <div class="hero-highlights">
-          <span class="highlight-pill">Peluquer&iacute;a</span>
-          <span class="highlight-pill">Manicura</span>
-          <span class="highlight-pill">Est&eacute;tica y depilaci&oacute;n</span>
+        <div class="hero-highlights" aria-label="Beneficios">
+          <span class="highlight-pill">Atención personalizada</span>
+          <span class="highlight-pill">Precios visibles</span>
+          <span class="highlight-pill">Solicitud online</span>
         </div>
       </div>
 
       <aside class="hero-panel">
-        <span class="panel-chip" id="sync-status">Cargando servicios...</span>
-        <h3>Todo lo que necesit&aacute;s para elegir tu pr&oacute;ximo turno con tranquilidad.</h3>
+        <span class="panel-chip" id="sync-status" role="status" aria-live="polite">Consultando disponibilidad...</span>
+        <h3>Elegí el servicio ideal para vos</h3>
         <p>
-          Mir&aacute; servicios, precios y horarios disponibles desde cualquier dispositivo y envianos tu solicitud en pocos pasos.
+          Revisá las opciones disponibles, compará precios y seleccioná el día y horario que mejor se adapte a tu rutina.
         </p>
         <div class="hero-panel__stats">
           <article>
-            <strong id="public-service-count">...</strong>
-            <span>servicios</span>
+            <strong id="public-service-count">—</strong>
+            <span>servicios disponibles</span>
           </article>
           <article>
-            <strong id="public-area-count">...</strong>
-            <span>categor&iacute;as</span>
+            <strong id="public-area-count">—</strong>
+            <span>especialidades</span>
           </article>
           <article>
             <strong>10 a 20 hs</strong>
-            <span>martes a s&aacute;bado</span>
+            <span>martes a sábado</span>
           </article>
         </div>
         <div class="hero-panel__callout">
-          <p class="eyebrow">Tu momento</p>
-          <strong>Eleg&iacute; el servicio ideal y reserv&aacute; con m&aacute;s confianza.</strong>
-          <p>Primero revis&aacute;s precios, luego eleg&iacute;s d&iacute;a y horario, y finalmente nos dej&aacute;s tus datos para confirmar.</p>
+          <p class="eyebrow">Solicitá tu turno</p>
+          <strong>Simple, rápido y desde cualquier dispositivo.</strong>
+          <p>Elegí el servicio, seleccioná un día y horario, y dejanos tus datos para que el equipo confirme la solicitud.</p>
         </div>
       </aside>
     </header>
@@ -86,9 +88,9 @@
         <div class="section-heading section-heading--with-action">
           <div>
             <p class="eyebrow">Servicios</p>
-            <h3>Conoc&eacute; a nuestras profesionales y eleg&iacute; la especialidad ideal para tu pr&oacute;xima visita.</h3>
+            <h3>Conocé a nuestras profesionales y elegí la especialidad ideal para tu próxima visita.</h3>
             <p class="section-copy">
-              Nuestros servicios est&aacute;n organizados por especialidad para que encuentres f&aacute;cilmente la opci&oacute;n que mejor se adapte a vos.
+              Nuestros servicios están organizados por especialidad para que encuentres fácilmente la opción que mejor se adapte a vos.
             </p>
           </div>
           <button type="button" class="button button-secondary button-small" data-section-target="precios">Ver todos los servicios</button>
@@ -98,10 +100,10 @@
 
       <section class="section section-salon page-section" id="salon" data-section-id="salon" hidden>
         <div class="section-heading">
-          <p class="eyebrow">El sal&oacute;n</p>
+          <p class="eyebrow">El salón</p>
           <h3>Un espacio pensado para vos</h3>
           <p class="section-copy">
-            Te esperamos con un ambiente c&oacute;modo, atenci&oacute;n personalizada y servicios de peluquer&iacute;a, manicura, depilaci&oacute;n y est&eacute;tica.
+            Te esperamos con un ambiente cómodo, atención personalizada y servicios de peluquería, manicura, depilación y estética.
           </p>
         </div>
         <div class="salon-layout">
@@ -110,36 +112,36 @@
             <img class="salon-photo" id="salon-carousel-image" src="" alt="" loading="lazy">
             <button type="button" class="salon-carousel__nav" id="salon-carousel-next" aria-label="Imagen siguiente">&rsaquo;</button>
             <div class="salon-carousel__caption">
-              <strong id="salon-carousel-title">Nuestro salon</strong>
+              <strong id="salon-carousel-title">Nuestro salón</strong>
               <span id="salon-carousel-count">1 / 1</span>
             </div>
-            <div class="salon-carousel__dots" id="salon-carousel-dots" aria-label="Seleccionar imagen del sal&oacute;n"></div>
+            <div class="salon-carousel__dots" id="salon-carousel-dots" aria-label="Seleccionar imagen del salón"></div>
           </div>
           <div class="salon-copy">
-            <p class="eyebrow">Ambiente del salon</p>
+            <p class="eyebrow">Ambiente del salón</p>
             <h3>Un lugar para relajarte, renovarte y disfrutar tu visita.</h3>
             <p>
-              Queremos que tu experiencia sea simple, c&oacute;moda y agradable desde el primer momento.
+              Queremos que tu experiencia sea simple, cómoda y agradable desde el primer momento.
             </p>
             <ul class="salon-points">
-              <li>Atenci&oacute;n de martes a s&aacute;bado de 10 a 20 hs.</li>
-              <li>Servicios de peluquer&iacute;a, manicura, depilaci&oacute;n y est&eacute;tica.</li>
-              <li>Reserva online simple y r&aacute;pida para organizar tu pr&oacute;xima visita.</li>
+              <li>Atención de martes a sábado de 10 a 20 hs.</li>
+              <li>Servicios de peluquería, manicura, depilación y estética.</li>
+              <li>Solicitud online simple y rápida para organizar tu próxima visita.</li>
             </ul>
             <div class="hero-actions hero-actions--compact">
-              <button type="button" class="button button-primary" data-section-target="turnos">Reservar Turno</button>
+              <button type="button" class="button button-primary" data-section-target="turnos">Solicitar turno</button>
               <button type="button" class="button button-secondary" data-section-target="precios">Ver precios</button>
             </div>
           </div>
         </div>
       </section>
 
-      <section class="section section-prices page-section" id="precios" data-section-id="precios">
+      <section class="section section-prices page-section" id="precios" data-section-id="precios" hidden>
         <div class="section-heading">
           <p class="eyebrow">Precios</p>
-          <h3>Consulta precios y duraciones estimadas antes de pedir tu turno.</h3>
+          <h3>Consultá precios y duraciones estimadas antes de solicitar tu turno.</h3>
           <p class="section-copy">
-            Us&aacute; esta secci&oacute;n para comparar opciones, elegir el servicio ideal y reservar con m&aacute;s confianza.
+            Usá esta sección para comparar opciones, elegir el servicio ideal y solicitar tu turno con más confianza.
           </p>
         </div>
         <div class="price-board">
@@ -158,7 +160,7 @@
 
       <section class="section section-booking page-section" id="turnos" data-section-id="turnos" hidden>
         <div class="section-heading">
-          <h3>Solicit&aacute; tu turno Online</h3>
+          <h3>Solicitá tu turno online</h3>
         </div>
 
         <div class="booking-layout">
@@ -167,12 +169,12 @@
               <article class="booking-step">
                 <div class="booking-step__header">
                   <p class="eyebrow">Paso 1</p>
-                  <h3>Eleg&iacute; tu servicio</h3>
-                  <p>Seleccion&aacute; el &aacute;rea y luego el servicio que quer&eacute;s reservar.</p>
+                  <h3>Elegí tu servicio</h3>
+                  <p>Seleccioná el área y luego el servicio que querés solicitar.</p>
                 </div>
                 <div class="form-grid form-grid--compact">
                   <label>
-                    <span>&Aacute;rea</span>
+                    <span>Área</span>
                     <select id="area-select" name="area" required></select>
                   </label>
 
@@ -186,8 +188,8 @@
               <article class="booking-step">
                 <div class="booking-step__header">
                   <p class="eyebrow">Paso 2</p>
-                  <h3>Eleg&iacute; el d&iacute;a</h3>
-                  <p id="selected-date-summary">Seleccion&aacute; una fecha disponible para continuar.</p>
+                  <h3>Elegí el día</h3>
+                  <p id="selected-date-summary">Seleccioná una fecha disponible para continuar.</p>
                 </div>
                 <div class="day-picker" id="booking-day-picker" aria-live="polite"></div>
               </article>
@@ -195,7 +197,7 @@
               <article class="booking-step">
                 <div class="booking-step__header">
                   <p class="eyebrow">Paso 3</p>
-                  <h3>Eleg&iacute; el horario</h3>
+                  <h3>Elegí el horario</h3>
                   <p id="selected-time-summary">Los horarios no disponibles aparecen en gris.</p>
                 </div>
                 <div class="time-picker" id="booking-time-picker" aria-live="polite"></div>
@@ -208,22 +210,22 @@
             <div class="form-grid">
               <label>
                 <span>Nombre completo</span>
-                <input id="client-name" name="fullName" type="text" required placeholder="Ej. Ana Lopez">
+                <input id="client-name" name="fullName" type="text" required placeholder="Ej. Ana López" autocomplete="name">
               </label>
 
               <label>
-                <span>Tel&eacute;fono</span>
-                <input id="client-phone" name="phone" type="tel" required placeholder="Ej. 11 5555 5555">
+                <span>Teléfono</span>
+                <input id="client-phone" name="phone" type="tel" required placeholder="Ej. 11 5555 5555" autocomplete="tel" inputmode="tel">
               </label>
 
               <label>
                 <span>Email</span>
-                <input id="client-email" name="email" type="email" placeholder="Ej. hola@email.com">
+                <input id="client-email" name="email" type="email" placeholder="Ej. hola@email.com" autocomplete="email" inputmode="email">
               </label>
 
               <label class="field-wide">
                 <span>Notas</span>
-                <textarea id="client-notes" name="notes" rows="4" placeholder="Preferencias, consultas o detalles &uacute;tiles para el servicio."></textarea>
+                <textarea id="client-notes" name="notes" rows="4" placeholder="Preferencias, consultas o detalles útiles para el servicio."></textarea>
               </label>
             </div>
 
@@ -236,25 +238,25 @@
           <aside class="booking-summary">
             <div class="summary-card" id="selected-service-card">
               <p class="eyebrow">Servicio elegido</p>
-              <h3>Eleg&iacute; un servicio para ver precio, duraci&oacute;n y horario sugerido.</h3>
-              <p>La duraci&oacute;n es estimada y puede ajustarse seg&uacute;n el trabajo a realizar.</p>
+              <h3>Elegí un servicio para ver precio, duración y horario sugerido.</h3>
+              <p>La duración es estimada y puede ajustarse según el trabajo a realizar.</p>
             </div>
 
             <div class="summary-card">
               <p class="eyebrow">Reglas de solicitud</p>
               <ul class="summary-list">
-                <li>Los servicios regulares se solicitan de martes a s&aacute;bado</li>
-                <li>Los servicios especiales solo muestran fechas definidas por la profesional</li>
-                <li>Confirmaci&oacute;n final por parte del equipo del negocio</li>
+                <li>Los servicios regulares se solicitan de martes a sábado.</li>
+                <li>Los servicios especiales muestran únicamente las fechas definidas por la profesional.</li>
+                <li>La solicitud queda sujeta a la confirmación final del equipo.</li>
               </ul>
             </div>
 
             <div class="summary-card">
               <p class="eyebrow">Antes de enviar</p>
               <ul class="summary-list">
-                <li>Revis&aacute; el precio visible antes de confirmar.</li>
-                <li>Complet&aacute; tus datos para que podamos contactarte.</li>
-                <li>Si necesit&aacute;s ayuda r&aacute;pida, usa el acceso flotante de WhatsApp.</li>
+                <li>Revisá el precio visible antes de confirmar.</li>
+                <li>Completá tus datos para que podamos contactarte.</li>
+                <li>Si necesitás ayuda rápida, usá el acceso flotante de WhatsApp.</li>
               </ul>
             </div>
           </aside>
@@ -264,16 +266,16 @@
       <section class="section section-products page-section" id="productos" data-section-id="productos" hidden>
         <div class="section-heading">
           <p class="eyebrow">Productos</p>
-          <h3>Tambi&eacute;n puedes descubrir productos para sumar a tu rutina.</h3>
+          <h3>También podés descubrir productos para sumar a tu rutina.</h3>
           <p class="section-copy">
-            Si hay productos publicados, los ver&aacute;s aqu&iacute; con su foto, descripci&oacute;n y precio para orientarte antes de visitarnos.
+            Si hay productos publicados, los vas a ver aquí con su foto, descripción y precio para orientarte antes de visitarnos.
           </p>
         </div>
         <div class="price-board products-board">
           <div class="price-board__meta">
             <div>
-              <p>Productos seleccionados para acompa&ntilde;ar tu cuidado diario.</p>
-              <p>Consult&aacute; disponibilidad y eleg&iacute; tus favoritos cuando vengas al sal&oacute;n.</p>
+              <p>Productos seleccionados para acompañar tu cuidado diario.</p>
+              <p>Consultá disponibilidad y elegí tus favoritos cuando vengas al salón.</p>
             </div>
             <div class="price-board__badge">
               <span id="public-product-count">Cargando productos...</span>
@@ -294,17 +296,17 @@
 
     <footer class="site-footer">
       <div class="site-footer__brand">
-        <h3>Salon</h3>
-        <p>Peluquer&iacute;a &middot; Manicura &middot; Depilaci&oacute;n &middot; Est&eacute;tica</p>
+        <h3 id="footer-business-name" data-business-name>Tu salón</h3>
+        <p>Peluquería · Manicura · Depilación · Estética</p>
       </div>
 
       <div class="site-footer__column">
         <h3>Horarios</h3>
-        <p>Martes a s&aacute;bado de 10 a 20 hs</p>
+        <p>Martes a sábado de 10 a 20 hs</p>
       </div>
 
       <div class="site-footer__column" id="footer-location-block" hidden>
-        <h3>Ubicaci&oacute;n</h3>
+        <h3>Ubicación</h3>
         <p id="footer-address"></p>
         <a id="footer-maps-link" href="#" target="_blank" rel="noreferrer noopener" hidden>Ver en Google Maps</a>
       </div>
@@ -315,7 +317,7 @@
       </div>
 
       <div class="site-footer__legal">
-        <span>&copy; AgendaSimple 2026. Todos los derechos reservados.</span>
+        <span>&copy; 2026 <span data-business-name>Tu salón</span>. Sitio de turnos creado con AgendaSimple.</span>
       </div>
     </footer>
   </div>
@@ -330,11 +332,27 @@
   >
     <span class="whatsapp-float__icon">&#128172;</span>
     <span class="whatsapp-float__copy">
-      <strong>&iquest;Necesit&aacute;s ayuda?</strong>
+      <strong>¿Necesitás ayuda?</strong>
       <span>Consultanos por WhatsApp</span>
     </span>
   </a>
 
+  <script>
+    (() => {
+      const slug = window.location.pathname.split("/").filter(Boolean)[0];
+      if (!slug) return;
+
+      const fallbackBusinessName = slug
+        .replace(/[-_]+/g, " ")
+        .replace(/\b\p{L}/gu, (letter) => letter.toUpperCase());
+
+      document.querySelectorAll("[data-business-name]").forEach((element) => {
+        element.textContent = fallbackBusinessName;
+      });
+
+      document.title = `${fallbackBusinessName} | Servicios y turnos`;
+    })();
+  </script>
   <script type="module" src="/app.js?v=20260730-footer-ubicacion"></script>
 </body>
 </html>
