@@ -4561,6 +4561,11 @@ function renderSettingsMarkup() {
               </label>
 
               <label>
+                <span>Instagram</span>
+                <input id="tenant-instagram" type="url" placeholder="https://www.instagram.com/tu-negocio">
+              </label>
+
+              <label>
                 <span>Direcci&oacute;n del local</span>
                 <input id="tenant-address" type="text" placeholder="Ej. Av. Corrientes 1234, CABA">
               </label>
@@ -5421,12 +5426,13 @@ function populateTenantSettingsForm() {
   const tenantTimezoneInput = getViewElement("tenant-timezone");
   const tenantWhatsAppPhoneInput = getViewElement("tenant-whatsapp-phone");
   const tenantWhatsAppMessageInput = getViewElement("tenant-whatsapp-message");
+  const tenantInstagramInput = getViewElement("tenant-instagram");
   const tenantAddressInput = getViewElement("tenant-address");
   const tenantGoogleMapsUrlInput = getViewElement("tenant-google-maps-url");
   const tenantPublicEnabledInput = getViewElement("tenant-public-enabled");
   const tenantAdminEnabledInput = getViewElement("tenant-admin-enabled");
 
-  if (!tenantNameInput || !tenantBusinessNameInput || !tenantCustomDomainInput || !tenantTimezoneInput || !tenantWhatsAppPhoneInput || !tenantWhatsAppMessageInput || !tenantAddressInput || !tenantGoogleMapsUrlInput || !tenantPublicEnabledInput || !tenantAdminEnabledInput) {
+  if (!tenantNameInput || !tenantBusinessNameInput || !tenantCustomDomainInput || !tenantTimezoneInput || !tenantWhatsAppPhoneInput || !tenantWhatsAppMessageInput || !tenantInstagramInput || !tenantAddressInput || !tenantGoogleMapsUrlInput || !tenantPublicEnabledInput || !tenantAdminEnabledInput) {
     return;
   }
 
@@ -5436,6 +5442,7 @@ function populateTenantSettingsForm() {
   tenantTimezoneInput.value = state.tenantData?.timezone || "America/Argentina/Buenos_Aires";
   tenantWhatsAppPhoneInput.value = state.tenantData?.whatsAppPhone || "";
   tenantWhatsAppMessageInput.value = state.tenantData?.whatsAppMessage || "";
+  tenantInstagramInput.value = state.tenantData?.instagram || "";
   tenantAddressInput.value = state.tenantData?.address || "";
   tenantGoogleMapsUrlInput.value = state.tenantData?.googleMapsUrl || "";
   tenantPublicEnabledInput.checked = state.tenantData?.publicEnabled !== false;
@@ -6933,6 +6940,7 @@ async function saveTenantSettings(event) {
   const timezoneInput = getViewElement("tenant-timezone");
   const whatsAppPhoneInput = getViewElement("tenant-whatsapp-phone");
   const whatsAppMessageInput = getViewElement("tenant-whatsapp-message");
+  const instagramInput = getViewElement("tenant-instagram");
   const addressInput = getViewElement("tenant-address");
   const googleMapsUrlInput = getViewElement("tenant-google-maps-url");
   const publicEnabledInput = getViewElement("tenant-public-enabled");
@@ -6944,6 +6952,7 @@ async function saveTenantSettings(event) {
     timezone: timezoneInput?.value.trim() || "",
     whatsAppPhone: whatsAppPhoneInput?.value.trim() || "",
     whatsAppMessage: whatsAppMessageInput?.value.trim() || "",
+    instagram: instagramInput?.value.trim() || "",
     address: addressInput?.value.trim() || "",
     googleMapsUrl: googleMapsUrlInput?.value.trim() || "",
     publicEnabled: publicEnabledInput?.checked !== false,

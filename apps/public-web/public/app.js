@@ -32,6 +32,7 @@ const catalogCountBadge = catalogCount?.closest(".price-board__badge");
 const productCountBadge = publicProductCount?.closest(".price-board__badge");
 const footerContactBlock = document.getElementById("footer-contact-block");
 const footerWhatsappLink = document.getElementById("footer-whatsapp-link");
+const footerInstagramLink = document.getElementById("footer-instagram-link");
 const footerLocationBlock = document.getElementById("footer-location-block");
 const footerAddress = document.getElementById("footer-address");
 const footerMapsLink = document.getElementById("footer-maps-link");
@@ -110,6 +111,21 @@ function getTenantWhatsAppPhone() {
 
 function getTenantWhatsAppMessage() {
   return state.tenantData?.whatsAppMessage || publicSiteConfig.whatsAppMessage || `Hola ${getTenantBrandName()}, quiero reservar un turno.`;
+}
+
+function getTenantInstagramUrl() {
+  const instagramUrl = String(state.tenantData?.instagram || "").trim();
+
+  if (!instagramUrl) {
+    return "";
+  }
+
+  try {
+    const parsedUrl = new URL(instagramUrl);
+    return ["https:", "http:"].includes(parsedUrl.protocol) ? parsedUrl.href : "";
+  } catch {
+    return "";
+  }
 }
 
 const publicRoleCatalog = {
@@ -1002,15 +1018,27 @@ function configureWhatsAppBubble() {
 
 function configureFooterContact() {
   const phone = normalizePhone(getTenantWhatsAppPhone());
+  const instagramUrl = getTenantInstagramUrl();
 
-  if (!phone || !footerContactBlock || !footerWhatsappLink) {
+  if (!footerContactBlock || !footerWhatsappLink || !footerInstagramLink || (!phone && !instagramUrl)) {
     if (footerContactBlock) {
       footerContactBlock.hidden = true;
     }
     return;
   }
 
-  footerWhatsappLink.href = buildWhatsAppUrl();
+  footerWhatsappLink.hidden = !phone;
+
+  if (phone) {
+    footerWhatsappLink.href = buildWhatsAppUrl();
+  }
+
+  footerInstagramLink.hidden = !instagramUrl;
+
+  if (instagramUrl) {
+    footerInstagramLink.href = instagramUrl;
+  }
+
   footerContactBlock.hidden = false;
 }
 

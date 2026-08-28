@@ -89,6 +89,26 @@ function optionalString(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function optionalHttpUrl(value, fieldName) {
+  const url = optionalString(value);
+
+  if (!url) {
+    return "";
+  }
+
+  try {
+    const parsedUrl = new URL(url);
+
+    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+      throw new Error("Unsupported protocol");
+    }
+
+    return parsedUrl.href;
+  } catch {
+    throw new HttpsError("invalid-argument", `El campo ${fieldName} debe ser una URL válida.`);
+  }
+}
+
 function normalizeHintText(values) {
   return []
     .concat(values || [])
@@ -1416,6 +1436,7 @@ exports.updateTenantSettings = onCall(callableRuntimeOptions, async (request) =>
     timezone: requiredString(payload.timezone || currentTenant.timezone || defaultSalonTimeZone, "timezone"),
     whatsAppPhone: optionalString(payload.whatsAppPhone),
     whatsAppMessage: optionalString(payload.whatsAppMessage),
+    instagram: optionalHttpUrl(payload.instagram, "instagram"),
     address: optionalString(payload.address),
     googleMapsUrl: optionalString(payload.googleMapsUrl),
     publicEnabled: payload.publicEnabled !== false,

@@ -105,11 +105,20 @@ textarea {
 .metric-card span,
 .payments-strip p,
 .status-message,
-label span,
 input,
 select,
 textarea {
   color: var(--muted);
+}
+
+#tenant-settings-form label:not(.checkbox-field) span {
+  color: var(--ink);
+}
+
+#tenant-settings-form input::placeholder,
+#tenant-settings-form textarea::placeholder {
+  color: rgba(var(--ink-rgb), 0.48);
+  opacity: 1;
 }
 
 .eyebrow {
