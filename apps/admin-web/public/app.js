@@ -71,6 +71,8 @@ const STOCK_TYPE_OPTIONS = [
   { value: "gramos", label: "Gramos" },
   { value: "mililitros", label: "Mililitros" }
 ];
+const SALON_MEDIA_CATEGORY_HOME = "home";
+const SALON_MEDIA_CATEGORY_SALON = "salon";
 
 const state = {
   tenantId: "",
@@ -232,7 +234,7 @@ function createEmptySalonUiState() {
     activeId: "",
     deletingId: "",
     togglingId: "",
-    category: "home"
+    category: SALON_MEDIA_CATEGORY_HOME
   };
 }
 
@@ -1527,19 +1529,39 @@ function getSortedSalonMedia(items = state.salonMedia) {
   });
 }
 
+function normalizeSalonMediaCategory(category) {
+  return String(category || "").trim().toLowerCase() === SALON_MEDIA_CATEGORY_HOME
+    ? SALON_MEDIA_CATEGORY_HOME
+    : SALON_MEDIA_CATEGORY_SALON;
+}
+
+function normalizeSalonMediaItem(rawItem = {}) {
+  return {
+    ...rawItem,
+    id: rawItem.id || "",
+    title: String(rawItem.title || "").trim(),
+    detail: String(rawItem.detail || "").trim(),
+    category: normalizeSalonMediaCategory(rawItem.category),
+    imageUrl: rawItem.imageUrl || "",
+    visible: rawItem.visible !== false,
+    sortOrder: Number(rawItem.sortOrder || 0)
+  };
+}
+
 function getSalonMediaCategory(item) {
-  return item?.category === "home" ? "home" : "salon";
+  return normalizeSalonMediaCategory(item?.category);
 }
 
 function getSalonMediaForCategory(category = state.salonUi.category) {
-  return getSortedSalonMedia().filter((item) => getSalonMediaCategory(item) === category);
+  const normalizedCategory = normalizeSalonMediaCategory(category);
+  return getSortedSalonMedia().filter((item) => getSalonMediaCategory(item) === normalizedCategory);
 }
 
 function resolveSalonMediaTitle(item, index = 0) {
   return item?.title?.trim() || `Imagen ${index + 1}`;
 }
 
-function getActiveSalonMedia(items = getSortedSalonMedia()) {
+function getActiveSalonMedia(items = getSalonMediaForCategory()) {
   if (items.length === 0) {
     state.salonUi.activeId = "";
     return null;
@@ -2055,7 +2077,6 @@ function canManageAdminAccess() {
     state.profile?.canManageAdminAccess === true
     || ["owner", "admin"].includes(String(state.profile?.membershipRole || "").toLowerCase())
     || hasAllowedManagerEmail()
-    || isNataliaBusiness(state.profile)
   );
 }
 
@@ -5037,7 +5058,7 @@ function refreshCurrentViewData() {
     case "salon": {
       const salonListCount = getViewElement("salon-list-count");
       const salonMediaCarousel = getViewElement("salon-media-carousel");
-      const salonItems = getSortedSalonMedia();
+      const salonItems = getSalonMediaForCategory();
 
       if (salonListCount) {
         salonListCount.textContent = `${salonItems.length} imagen${salonItems.length === 1 ? "" : "es"}`;
@@ -5956,7 +5977,7 @@ function startRealtimeSubscriptions(adminId) {
   if (canManageAdminAccess()) {
     state.unsubscribers.push(
       onSnapshot(salonMediaQuery, (snapshot) => {
-        state.salonMedia = snapshot.docs.map((documentSnapshot) => ({
+        state.salonMedia = snapshot.docs.map((documentSnapshot) => normalizeSalonMediaItem({
           id: documentSnapshot.id,
           ...documentSnapshot.data()
         }));
@@ -6755,7 +6776,8 @@ async function saveSalonMedia(event) {
     ? tenantDocRef("salonMedia", state.editor.salonMediaId)
     : doc(tenantCollectionRef("salonMedia"));
   const selectedImage = salonImageInput?.files?.[0];
-  const isHomeCategory = state.salonUi.category === "home";
+  const activeCategory = normalizeSalonMediaCategory(state.salonUi.category);
+  const isHomeCategory = activeCategory === SALON_MEDIA_CATEGORY_HOME;
 
   if (isHomeCategory && (!salonTitleInput?.value.trim() || !salonDetailInput?.value.trim())) {
     setScopedMessage("salon", "Completa el titulo y el detalle de la imagen de inicio.", "error");
@@ -6772,7 +6794,7 @@ async function saveSalonMedia(event) {
     adminId: state.user.uid,
     title: salonTitleInput?.value.trim() || "",
     detail: salonDetailInput?.value.trim() || "",
-    category: isHomeCategory ? "home" : "salon",
+    category: activeCategory,
     visible: salonVisibleInput?.checked !== false,
     sortOrder: Number(salonSortOrderInput?.value || getSalonMediaForCategory().length + 1),
     updatedAt: serverTimestamp()
@@ -6790,7 +6812,7 @@ async function saveSalonMedia(event) {
       }
 
       const webpFile = await convertImageFileToWebp(selectedImage);
-      const storagePath = `tenants/${getTenantId()}/salon/${isHomeCategory}/${salonRef.id}/slide.webp`;
+      const storagePath = `tenants/${getTenantId()}/salon/${activeCategory}/${salonRef.id}/slide.webp`;
       const imageRef = ref(storage, storagePath);
 
       await uploadBytes(imageRef, webpFile, {
@@ -8037,8 +8059,7 @@ function handleViewClick(event) {
     }
 
     if (action === "set-salon-category") {
-      const category = actionButton.dataset.category === "salon" ? "salon" : "home";
-      state.salonUi.category = category;
+      state.salonUi.category = normalizeSalonMediaCategory(actionButton.dataset.category);
       state.salonUi.activeId = "";
       resetSalonEditor({ preserveMessage: true });
       renderActiveView();

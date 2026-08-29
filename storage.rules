@@ -26,6 +26,14 @@ service firebase.storage {
         && admin.active == true;
     }
 
+    function hasLegacyManagerEmail() {
+      return signedIn()
+        && (
+          request.auth.token.email == "37adrian38@gmail.com"
+          || request.auth.token.email == "nataliasoledadromero27@gmail.com"
+        );
+    }
+
     function tenantAdminManager(tenantId) {
       let tenant = tenantDoc(tenantId);
       let admin = tenantAdminDoc(tenantId);
@@ -39,6 +47,7 @@ service firebase.storage {
           admin.canManageAdminAccess == true
           || admin.membershipRole == "owner"
           || admin.membershipRole == "admin"
+          || hasLegacyManagerEmail()
         );
     }
 

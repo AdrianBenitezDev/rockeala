@@ -68,6 +68,8 @@ const BOOKING_RULES = {
   daysToShow: 12,
   minLeadMinutes: 60
 };
+const SALON_MEDIA_CATEGORY_HOME = "home";
+const SALON_MEDIA_CATEGORY_SALON = "salon";
 
 const DEFAULT_CATALOG_SOURCE_COPY = "Conocé nuestros servicios y revisá los precios antes de reservar.";
 const DEFAULT_CATALOG_LAST_SYNC_COPY = "Atendemos de martes a sábado de 10 a 20 hs.";
@@ -502,12 +504,18 @@ function normalizeProduct(rawProduct) {
   };
 }
 
+function normalizeSalonMediaCategory(category) {
+  return String(category || "").trim().toLowerCase() === SALON_MEDIA_CATEGORY_HOME
+    ? SALON_MEDIA_CATEGORY_HOME
+    : SALON_MEDIA_CATEGORY_SALON;
+}
+
 function normalizeSalonMedia(rawMedia) {
   return {
     id: rawMedia.id || "",
     title: String(rawMedia.title || "").trim(),
     detail: String(rawMedia.detail || "").trim(),
-    category: rawMedia.category === "home" ? "home" : "salon",
+    category: normalizeSalonMediaCategory(rawMedia.category),
     imageUrl: rawMedia.imageUrl || "",
     visible: rawMedia.visible !== false,
     sortOrder: Number(rawMedia.sortOrder || 0),
@@ -706,7 +714,7 @@ function getSortedSalonMedia(items = state.salonMedia) {
 
 function getPublicHomeSlides() {
   return getSortedSalonMedia(state.salonMedia)
-    .filter((item) => item.category === "home" && item.visible !== false && item.imageUrl);
+    .filter((item) => item.category === SALON_MEDIA_CATEGORY_HOME && item.visible !== false && item.imageUrl);
 }
 
 function buildFallbackSalonSlides() {
@@ -728,7 +736,7 @@ function buildFallbackSalonSlides() {
 
 function getPublicSalonSlides() {
   const visibleSlides = getSortedSalonMedia(state.salonMedia)
-    .filter((item) => item.category !== "home" && item.visible !== false && item.imageUrl);
+    .filter((item) => item.category === SALON_MEDIA_CATEGORY_SALON && item.visible !== false && item.imageUrl);
 
   return visibleSlides.length ? visibleSlides : buildFallbackSalonSlides();
 }

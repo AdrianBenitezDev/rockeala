@@ -1,0 +1,214 @@
+AUDITORÍA GENERAL DEL PROYECTO AGENDASIMPLE / ROCKEALA
+Fecha: 29/08/2026
+
+ALCANCE REVISADO
+
+- Web pública: HTML, estilos, navegación, catálogo, turnos y carruseles.
+- Panel administrador: autenticación, servicios, turnos, clientes, stock,
+  productos, salón, usuarios y configuraciones.
+- Backend: las 15 Cloud Functions exportadas y sus validaciones principales.
+- Firebase: Hosting, Firestore Rules, índices, Storage Rules y emuladores.
+- Scripts de seed, migración, sincronización y auditoría de stock.
+- Dependencias, archivos de documentación, backups y estado de pruebas.
+
+RESUMEN EJECUTIVO
+
+La base multi-tenant está implementada y los archivos JavaScript revisados no
+tienen errores de sintaxis. Las reglas de Firestore también cargan correctamente
+en el emulador. Sin embargo, antes de considerar el producto listo para crecer o
+para recibir más negocios hay que reforzar reservas, privacidad, Storage,
+validaciones y pruebas automatizadas.
+
+CORRECCIÓN REALIZADA EN ESTA REVISIÓN: CARRUSELES INICIO / SALÓN
+
+Problema encontrado:
+La sección Salón del panel hacía un filtrado correcto al abrirse, pero el refresco
+en tiempo real volvía a dibujar el carrusel usando todas las imágenes. Como
+resultado, las pestañas Inicio y Salón terminaban mostrando el mismo contenido.
+
+Cambios realizados:
+
+- El refresco del panel ahora obtiene solo las imágenes de la categoría activa.
+- Se centralizó la normalización de categorías: home o salon.
+- Los documentos antiguos sin categoría se interpretan como salon para conservar
+  compatibilidad y evitar que aparezcan por error en Inicio.
+- El listener en tiempo real normaliza todos los documentos recibidos.
+- La navegación, edición, orden y guardado usan siempre la categoría activa.
+- La ruta nueva de Storage conserva la categoría seleccionada.
+- La web pública filtra Inicio y Salón de forma estricta y excluyente.
+- Se actualizó la versión de app.js en la web pública para evitar servir desde
+  caché el JavaScript anterior después del próximo despliegue.
+
+Acción operativa necesaria:
+Las imágenes antiguas que no tengan el campo category quedarán en Salón. Para que
+Inicio tenga contenido propio hay que cargar imágenes desde la pestaña Inicio o
+asignar manualmente category = "home" a las imágenes elegidas. No conviene migrar
+automáticamente imágenes existentes porque el código no puede saber a cuál de los
+dos carruseles pertenecen.
+
+PRIORIDAD ALTA - CORREGIR ANTES DE ESCALAR EL USO
+
+1. La disponibilidad pública no refleja los turnos ya ocupados.
+   El selector de la web genera horarios usando días y horas fijos, pero no consulta
+   reservas existentes. El cliente puede elegir un horario que ya está ocupado y
+   recién recibe el rechazo al enviar. Falta una función pública segura que devuelva
+   disponibilidad agregada, sin exponer datos de clientes.
+
+2. Existe riesgo de doble reserva por concurrencia.
+   submitAppointmentRequest consulta conflictos y después crea el turno fuera de
+   una transacción o bloqueo. Dos solicitudes simultáneas pueden superar la consulta
+   antes de que alguna escriba. Se recomienda usar un documento de slot determinista
+   dentro de una transacción, o una estrategia equivalente de exclusión atómica.
+
+3. La validación de horarios del backend es incompleta.
+   Para servicios normales se valida la hora de inicio, pero no que el servicio
+   termine antes del cierre. Tampoco se exige en servidor el mínimo de anticipación,
+   que la fecha sea futura ni que el minuto respete el intervalo permitido. Las
+   restricciones actuales del frontend pueden ser omitidas llamando directamente a
+   la Function. Además, días y horario están hardcodeados en frontend y backend en
+   lugar de depender de la configuración de cada tenant/profesional.
+
+4. El panel consulta los turnos más antiguos, no una ventana útil.
+   Las consultas ordenan requestedStartAt de forma ascendente y aplican limit(80)
+   para administradores o limit(20) para profesionales. Cuando haya más historial,
+   los turnos actuales y futuros dejarán de entrar en el resultado. Se debe consultar
+   por rango de fechas (semana/mes visible), archivar historial o paginar.
+
+5. El documento público del tenant expone datos internos.
+   Firestore permite get público sobre tenants/{tenantId}, pero registerTenant guarda
+   allí ownerEmail, plan, precio, límites y estado de prueba. Firestore no oculta
+   campos individuales. Se recomienda mover los datos públicos a un documento
+   específico, por ejemplo tenants/{id}/public/site, y restringir el documento raíz.
+
+6. Las reglas de Storage necesitan endurecerse.
+   Falta validar tamaño máximo y contentType de las subidas. Además, cualquier admin
+   activo del tenant puede escribir en rutas de servicios o productos de otro admin
+   si conoce el identificador. Las reglas deberían comprobar la propiedad del
+   documento relacionado o delegar la subida a backend. También conviene decidir si
+   todos los archivos realmente deben tener lectura pública permanente.
+
+7. Los endpoints públicos no tienen protección contra abuso.
+   submitAppointmentRequest puede crear turnos y clientes sin App Check, CAPTCHA,
+   rate limiting ni límites estrictos de longitud para nombre, teléfono, email y
+   notas. Esto permite spam, consumo innecesario y documentos sobredimensionados.
+
+8. La asociación de clientes entre profesionales es inconsistente.
+   upsertClient busca un cliente por teléfono/email en todo el tenant. Si lo encuentra,
+   reemplaza adminId por el profesional de la reserva nueva y agrega el nuevo UID a
+   adminIds. El panel, sin embargo, lista por adminId. El profesional anterior puede
+   dejar de ver al cliente. Hay que definir si el cliente es compartido por tenant o
+   pertenece a un profesional y alinear consultas, reglas e índices con esa decisión.
+
+9. Hay vulnerabilidades conocidas en dependencias de Functions.
+   npm audit --omit=dev informó 11 vulnerabilidades: 1 alta, 9 moderadas y 1 baja.
+   La alta llega por form-data 2.5.5 dentro de dependencias de Google Cloud; también
+   aparecen firebase-admin, Firestore, Storage, protobufjs y uuid. No conviene aplicar
+   un fix forzado sin pruebas porque npm propone cambios incompatibles/incoherentes
+   para firebase-admin. Hay que actualizar el árbol de Firebase de forma controlada,
+   desplegar en un entorno de prueba y repetir el audit. firebase-functions puede
+   actualizarse de 7.2.5 a 7.3.2 según npm outdated al momento de esta revisión.
+
+PRIORIDAD MEDIA - ERRORES Y DEUDA FUNCIONAL
+
+10. Reprogramar turnos todavía no funciona.
+    El botón existe, pero el código informa explícitamente que aún no guarda una
+    fecha nueva. Falta selector, validación de disponibilidad, escritura atómica y
+    registro del cambio.
+
+11. Pagos es solamente una pantalla de "Próximamente".
+    Existen reglas para pagos, pero no hay CRUD, cobros, señas, comprobantes ni cierre
+    de caja en el panel.
+
+12. Los límites de planes no se aplican.
+    maxProducts, maxEmployeesPerCategory, planStatus y trialEndsAt se guardan al crear
+    el tenant, pero no se encontraron controles que impidan excederlos o seguir usando
+    un trial vencido. Hoy los planes funcionan como información, no como autorización.
+
+13. Servicios no tiene eliminación completa.
+    El panel permite crear y editar servicios, pero no eliminarlos. Si se agrega esta
+    acción debe comprobar turnos/historial y asociaciones de stock, y eliminar o
+    conservar deliberadamente la imagen de Storage para no dejar archivos huérfanos.
+
+14. Las reglas de Firestore validan pocos campos y transiciones.
+    Conviene validar category de salonMedia (home/salon), órdenes positivos, precios y
+    cantidades no negativos, longitudes máximas y estados permitidos. La actualización
+    de turnos acepta cambios de estado desde el cliente sin validar una máquina de
+    estados (por ejemplo, pending -> confirmed -> completed/cancelled).
+
+15. Los permisos privilegiados dependen de emails hardcodeados.
+    Dos emails aparecen en frontend, Functions y Firestore Rules como excepción global.
+    Esto duplica lógica y dificulta revocar o auditar permisos. Se recomienda usar roles
+    almacenados, custom claims o una configuración administrativa única y trazable.
+
+16. Hay textos con codificación dañada visibles al usuario.
+    En apps/public-web/public/app.js quedan cuatro secuencias mojibake en mensajes de
+    fecha/horario (por ejemplo "ElegÃ­" y "vÃ¡lidas"). Deben convertirse a UTF-8 correcto
+    y conviene agregar una comprobación automática para impedir que reaparezcan.
+
+17. Falta definir headers de seguridad del Hosting.
+    firebase.json configura caché, redirects y rewrites, pero no Content-Security-Policy,
+    X-Content-Type-Options, Referrer-Policy ni Permissions-Policy. Deben diseñarse y
+    probarse teniendo en cuenta Firebase, Google Fonts y los módulos cargados desde
+    gstatic.
+
+18. El caché público puede conservar un catálogo obsoleto indefinidamente.
+    IndexedDB no aplica TTL. Si Firestore falla, se conserva lo último guardado aunque
+    sea muy antiguo. Conviene mostrar la antigüedad, definir vencimiento y permitir una
+    invalidación por versión o cambio de tenant.
+
+19. Los datos demo no cubren salonMedia.
+    Ambos tenants del seed tienen salonMedia vacío. Faltan fixtures separados para
+    home y salon que permitan comprobar esta regresión y el estado vacío.
+
+PRIORIDAD BAJA / MANTENIBILIDAD
+
+20. No hay pruebas automatizadas, lint ni CI.
+    No se encontraron archivos test/spec ni scripts de test. Como mínimo hacen falta
+    pruebas para reservas concurrentes, reglas de Firestore/Storage, permisos por rol,
+    stock transaccional, multi-tenant y separación de carruseles.
+
+21. Los archivos principales son demasiado grandes.
+    app.js del panel tiene unas 8.400 líneas, app.js público unas 2.575 y Functions
+    unas 2.105. Conviene separar por dominios (turnos, catálogo, salón, stock, auth y
+    acceso a datos) para reducir regresiones y hacer posibles pruebas unitarias.
+
+22. Hay un backup con datos personales dentro del repositorio.
+    backups/firebase contiene nombres/campos de clientes y varias apariciones de email.
+    Aunque el repositorio sea privado, se debería cifrar o retirar del control de
+    versiones y revisar el historial Git. No se modificó ni eliminó durante esta tarea.
+
+23. La documentación está fragmentada y parcialmente desactualizada.
+    README todavía mezcla pasos manuales antiguos con el flujo actual de registro y
+    hay varios .txt de contexto/pendientes. Conviene dejar un único README operativo,
+    una guía de despliegue, un modelo de datos vigente y este backlog en un rastreador.
+
+24. Quedan archivos legacy o de propósito poco claro.
+    En la raíz hay un javascript.js vacío, assets antiguos y documentos históricos.
+    Antes de borrarlos se debe confirmar qué usa el hub local y qué debe conservarse
+    solo como archivo histórico.
+
+VERIFICACIONES EJECUTADAS
+
+- 23 archivos JavaScript: node --check sin errores.
+- Archivos JSON del proyecto: parseo válido.
+- git diff --check: sin errores de espacios o parches inválidos.
+- Firestore Rules: el emulador inició y cargó las reglas correctamente.
+- Cloud Functions: se detectaron 15 exports.
+- Comprobaciones del carrusel: panel filtra la categoría activa, listener normaliza
+  la categoría, guardado conserva la categoría y la web separa home de salon.
+- npm audit y npm outdated ejecutados sobre functions.
+
+ORDEN DE TRABAJO RECOMENDADO
+
+1. Probar y desplegar la corrección de carruseles; clasificar imágenes existentes.
+2. Corregir disponibilidad, validación servidor y concurrencia de reservas.
+3. Cerrar exposición del documento tenant y endurecer Storage/App Check.
+4. Corregir consultas de turnos y propiedad compartida de clientes.
+5. Actualizar dependencias con pruebas de regresión.
+6. Implementar reprogramación, pagos y enforcement de planes.
+7. Incorporar tests, CI y modularización progresiva.
+
+NOTA DE ENTREGA
+
+Esta revisión no desplegó cambios ni modificó datos reales de Firebase. El código
+queda preparado para probar localmente y desplegar cuando se decida.
