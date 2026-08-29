@@ -22,6 +22,13 @@ const salonCarouselCount = document.getElementById("salon-carousel-count");
 const salonCarouselDots = document.getElementById("salon-carousel-dots");
 const salonCarouselPrev = document.getElementById("salon-carousel-prev");
 const salonCarouselNext = document.getElementById("salon-carousel-next");
+const homeCarouselImage = document.getElementById("home-carousel-image");
+const homeCarouselTitle = document.getElementById("home-carousel-title");
+const homeCarouselDetail = document.getElementById("home-carousel-detail");
+const homeCarouselDots = document.getElementById("home-carousel-dots");
+const homeCarouselPrev = document.getElementById("home-carousel-prev");
+const homeCarouselNext = document.getElementById("home-carousel-next");
+const homeCarouselEmpty = document.getElementById("home-carousel-empty");
 const whatsAppFloat = document.getElementById("whatsapp-float");
 const sectionBanner = document.querySelector(".section-banner");
 const pageSections = [...document.querySelectorAll(".page-section")];
@@ -83,7 +90,8 @@ const state = {
   selectedDateKey: "",
   selectedTimeMinutes: null,
   activeSalonSlideIndex: 0,
-  activeSection: "precios",
+  activeHomeSlideIndex: 0,
+  activeSection: "inicio",
   catalogStatus: "loading",
   productsStatus: "loading"
 };
@@ -498,6 +506,8 @@ function normalizeSalonMedia(rawMedia) {
   return {
     id: rawMedia.id || "",
     title: String(rawMedia.title || "").trim(),
+    detail: String(rawMedia.detail || "").trim(),
+    category: rawMedia.category === "home" ? "home" : "salon",
     imageUrl: rawMedia.imageUrl || "",
     visible: rawMedia.visible !== false,
     sortOrder: Number(rawMedia.sortOrder || 0),
@@ -694,6 +704,11 @@ function getSortedSalonMedia(items = state.salonMedia) {
   });
 }
 
+function getPublicHomeSlides() {
+  return getSortedSalonMedia(state.salonMedia)
+    .filter((item) => item.category === "home" && item.visible !== false && item.imageUrl);
+}
+
 function buildFallbackSalonSlides() {
   const fallbackSrc = String(publicSiteConfig.salonImage?.src || "").trim();
 
@@ -713,7 +728,7 @@ function buildFallbackSalonSlides() {
 
 function getPublicSalonSlides() {
   const visibleSlides = getSortedSalonMedia(state.salonMedia)
-    .filter((item) => item.visible !== false && item.imageUrl);
+    .filter((item) => item.category !== "home" && item.visible !== false && item.imageUrl);
 
   return visibleSlides.length ? visibleSlides : buildFallbackSalonSlides();
 }
@@ -731,7 +746,25 @@ function getActiveSalonSlide(slides = getPublicSalonSlides()) {
   return slides[state.activeSalonSlideIndex] || slides[0];
 }
 
+function getActiveHomeSlide(slides = getPublicHomeSlides()) {
+  if (!slides.length) {
+    state.activeHomeSlideIndex = 0;
+    return null;
+  }
+
+  if (state.activeHomeSlideIndex < 0 || state.activeHomeSlideIndex >= slides.length) {
+    state.activeHomeSlideIndex = 0;
+  }
+
+  return slides[state.activeHomeSlideIndex] || slides[0];
+}
+
 function renderActiveSectionContent() {
+  if (state.activeSection === "inicio") {
+    renderHomeCarousel();
+    return;
+  }
+
   if (state.activeSection === "servicios") {
     renderServices(state.services);
     return;
@@ -791,11 +824,11 @@ function setCatalogMeta({ status = "ready", serviceCount = 0, areaCount = 0 } = 
   state.catalogStatus = status;
 
   if (status === "loading") {
-    syncStatus.textContent = "Cargando servicios...";
+    if (syncStatus) syncStatus.textContent = "Cargando servicios...";
     catalogSource.textContent = "Cargando servicios...";
     lastSync.textContent = "En unos segundos vas a poder ver nuestros precios y opciones.";
-    publicServiceCount.textContent = "";
-    publicAreaCount.textContent = "";
+    if (publicServiceCount) publicServiceCount.textContent = "";
+    if (publicAreaCount) publicAreaCount.textContent = "";
     catalogCount.textContent = "Cargando servicios...";
     setVisibility(serviceCountCard, false);
     setVisibility(areaCountCard, false);
@@ -804,11 +837,11 @@ function setCatalogMeta({ status = "ready", serviceCount = 0, areaCount = 0 } = 
   }
 
   if (status === "empty") {
-    syncStatus.textContent = "Pronto novedades";
+    if (syncStatus) syncStatus.textContent = "Pronto novedades";
     catalogSource.textContent = "Pronto vamos a publicar más servicios y precios.";
     lastSync.textContent = "Mientras tanto, podés reservar tu turno y te ayudamos a elegir la mejor opción.";
-    publicServiceCount.textContent = "";
-    publicAreaCount.textContent = "";
+    if (publicServiceCount) publicServiceCount.textContent = "";
+    if (publicAreaCount) publicAreaCount.textContent = "";
     catalogCount.textContent = "";
     setVisibility(serviceCountCard, false);
     setVisibility(areaCountCard, false);
@@ -816,11 +849,11 @@ function setCatalogMeta({ status = "ready", serviceCount = 0, areaCount = 0 } = 
     return;
   }
 
-  syncStatus.textContent = "Servicios disponibles";
+  if (syncStatus) syncStatus.textContent = "Servicios disponibles";
   catalogSource.textContent = "Conocé nuestros servicios y revisá los precios antes de reservar.";
   lastSync.textContent = "Atendemos de martes a sábado de 10 a 20 hs.";
-  publicServiceCount.textContent = String(serviceCount);
-  publicAreaCount.textContent = String(areaCount);
+  if (publicServiceCount) publicServiceCount.textContent = String(serviceCount);
+  if (publicAreaCount) publicAreaCount.textContent = String(areaCount);
   catalogCount.textContent = `${serviceCount} ${serviceCount === 1 ? "servicio" : "servicios"}`;
   setVisibility(serviceCountCard, serviceCount > 0);
   setVisibility(areaCountCard, areaCount > 0);
@@ -867,6 +900,63 @@ function getProductStockCopy(product) {
     detail: "Disponible en el salón.",
     toneClass: ""
   };
+}
+
+function renderHomeCarousel() {
+  if (!homeCarouselImage || !homeCarouselTitle || !homeCarouselDetail || !homeCarouselDots) {
+    return;
+  }
+
+  const slides = getPublicHomeSlides();
+  const activeSlide = getActiveHomeSlide(slides);
+  const hasSlides = Boolean(activeSlide);
+
+  homeCarouselImage.hidden = !hasSlides;
+  homeCarouselEmpty.hidden = hasSlides;
+
+  if (!activeSlide) {
+    homeCarouselImage.removeAttribute("src");
+    homeCarouselImage.alt = "";
+    homeCarouselTitle.textContent = "";
+    homeCarouselDetail.textContent = "";
+    homeCarouselDots.innerHTML = "";
+    if (homeCarouselPrev) homeCarouselPrev.hidden = true;
+    if (homeCarouselNext) homeCarouselNext.hidden = true;
+    return;
+  }
+
+  const activeIndex = state.activeHomeSlideIndex;
+  const title = activeSlide.title || `Imagen ${activeIndex + 1}`;
+  homeCarouselImage.src = activeSlide.imageUrl;
+  homeCarouselImage.alt = title;
+  homeCarouselTitle.textContent = title;
+  homeCarouselDetail.textContent = activeSlide.detail || "";
+  homeCarouselDots.innerHTML = slides.map((slide, index) => `
+    <button type="button" class="home-carousel__dot ${index === activeIndex ? "is-active" : ""}" data-home-slide-index="${escapeHtml(index)}" aria-label="Ver ${escapeHtml(slide.title || `Imagen ${index + 1}`)}" aria-pressed="${index === activeIndex ? "true" : "false"}"></button>
+  `).join("");
+
+  if (homeCarouselPrev) {
+    homeCarouselPrev.hidden = slides.length <= 1;
+  }
+  if (homeCarouselNext) {
+    homeCarouselNext.hidden = slides.length <= 1;
+  }
+}
+
+function selectHomeSlide(index) {
+  const slides = getPublicHomeSlides();
+  const normalizedIndex = Number(index);
+
+  if (!slides.length || Number.isNaN(normalizedIndex)) {
+    return;
+  }
+
+  state.activeHomeSlideIndex = ((normalizedIndex % slides.length) + slides.length) % slides.length;
+  renderHomeCarousel();
+}
+
+function shiftHomeSlide(direction) {
+  selectHomeSlide(state.activeHomeSlideIndex + Number(direction || 0));
 }
 
 function renderSalonCarousel() {
@@ -2087,6 +2177,7 @@ async function bootstrapCatalog() {
   }
 
   renderSalonCarousel();
+  renderHomeCarousel();
 
   try {
     const remoteProducts = await productsPromise;
@@ -2428,6 +2519,22 @@ function attachEvents() {
 
     selectSalonSlide(Number(dot.dataset.salonSlideIndex));
   });
+
+  homeCarouselPrev?.addEventListener("click", () => {
+    shiftHomeSlide(-1);
+  });
+
+  homeCarouselNext?.addEventListener("click", () => {
+    shiftHomeSlide(1);
+  });
+
+  homeCarouselDots?.addEventListener("click", (event) => {
+    const dot = event.target.closest("[data-home-slide-index]");
+
+    if (dot) {
+      selectHomeSlide(Number(dot.dataset.homeSlideIndex));
+    }
+  });
 }
 
 async function bootstrapPublicExperience() {
@@ -2438,6 +2545,7 @@ async function bootstrapPublicExperience() {
   }
 
   renderSalonCarousel();
+  renderHomeCarousel();
   syncStickyBannerOffset();
 
   if (sectionBanner && typeof ResizeObserver === "function") {

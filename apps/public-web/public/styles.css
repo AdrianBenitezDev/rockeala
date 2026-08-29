@@ -726,6 +726,108 @@ textarea {
   align-items: stretch;
 }
 
+.home-carousel {
+  position: relative;
+  display: grid;
+  min-height: min(68vh, 680px);
+  overflow: hidden;
+  border-radius: 28px;
+  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.16), rgba(var(--ink-rgb), 0.14));
+  box-shadow: 0 24px 64px rgba(var(--ink-rgb), 0.16);
+}
+
+.home-carousel__image {
+  width: 100%;
+  height: 100%;
+  min-height: min(68vh, 680px);
+  object-fit: cover;
+}
+
+.home-carousel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 35%, rgba(var(--ink-rgb), 0.78));
+  pointer-events: none;
+}
+
+.home-carousel__content {
+  position: absolute;
+  z-index: 1;
+  right: clamp(1rem, 4vw, 3rem);
+  bottom: clamp(3.6rem, 7vw, 5.5rem);
+  left: clamp(1rem, 4vw, 3rem);
+  max-width: 48rem;
+  color: #fff;
+}
+
+.home-carousel__content h2,
+.home-carousel__content p {
+  margin: 0;
+  color: #fff;
+}
+
+.home-carousel__content h2 {
+  font-family: "Cormorant Garamond", serif;
+  font-size: clamp(2.4rem, 7vw, 5.5rem);
+  line-height: 0.9;
+}
+
+.home-carousel__content p {
+  margin-top: 0.85rem;
+  font-size: clamp(1rem, 2vw, 1.2rem);
+  line-height: 1.45;
+}
+
+.home-carousel__nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid rgba(var(--white-rgb), 0.6);
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.2);
+  color: #fff;
+  font-size: 2rem;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+#home-carousel-prev { left: clamp(0.75rem, 2vw, 1.5rem); }
+#home-carousel-next { right: clamp(0.75rem, 2vw, 1.5rem); }
+
+.home-carousel__dots {
+  position: absolute;
+  z-index: 2;
+  right: 1rem;
+  bottom: 1.1rem;
+  left: 1rem;
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.home-carousel__dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  padding: 0;
+  border: 1px solid rgba(var(--white-rgb), 0.72);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.home-carousel__dot.is-active { background: #fff; }
+
+.home-carousel__empty {
+  align-self: center;
+  justify-self: center;
+  padding: 1rem;
+  color: var(--muted);
+}
+
 .salon-photo {
   display: block;
   width: 100%;
@@ -1680,6 +1782,17 @@ textarea {
 }
 
 @media (max-width: 760px) {
+  .home-carousel,
+  .home-carousel__image {
+    min-height: 62vh;
+  }
+
+  .home-carousel__nav {
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 1.7rem;
+  }
+
   .page-shell {
     width: min(100% - 1rem, 1160px);
   }

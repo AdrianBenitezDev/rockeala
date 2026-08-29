@@ -709,6 +709,32 @@ textarea {
   gap: 0.3rem;
 }
 
+.section-tabs {
+  display: flex;
+  gap: 0.55rem;
+  padding: 0.35rem;
+  width: fit-content;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(var(--white-rgb), 0.72);
+}
+
+.section-tabs__button {
+  border: 0;
+  border-radius: 10px;
+  padding: 0.55rem 0.9rem;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.section-tabs__button.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
 .field-wide {
   grid-column: 1 / -1;
 }

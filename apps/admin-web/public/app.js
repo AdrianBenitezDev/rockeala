@@ -231,7 +231,8 @@ function createEmptySalonUiState() {
   return {
     activeId: "",
     deletingId: "",
-    togglingId: ""
+    togglingId: "",
+    category: "home"
   };
 }
 
@@ -1526,6 +1527,14 @@ function getSortedSalonMedia(items = state.salonMedia) {
   });
 }
 
+function getSalonMediaCategory(item) {
+  return item?.category === "home" ? "home" : "salon";
+}
+
+function getSalonMediaForCategory(category = state.salonUi.category) {
+  return getSortedSalonMedia().filter((item) => getSalonMediaCategory(item) === category);
+}
+
 function resolveSalonMediaTitle(item, index = 0) {
   return item?.title?.trim() || `Imagen ${index + 1}`;
 }
@@ -1564,14 +1573,14 @@ function buildSalonImagePreviewHtml(item) {
   return `
     <div class="image-preview-card image-preview-card--empty">
       <strong>Sin imagen cargada</strong>
-      <p>Sube una foto para mostrarla en el carrusel del salon de la web publica.</p>
+      <p>Sube una foto para mostrarla en el carrusel de ${state.salonUi.category === "home" ? "inicio" : "salon"} de la web publica.</p>
     </div>
   `;
 }
 
-function buildSalonManagerCarouselHtml(items = getSortedSalonMedia()) {
+function buildSalonManagerCarouselHtml(items = getSalonMediaForCategory()) {
   if (items.length === 0) {
-    return `<article class="empty-state">Todavia no subiste fotos del salon.</article>`;
+    return `<article class="empty-state">Todavia no subiste imagenes para ${state.salonUi.category === "home" ? "el inicio" : "el salon"}.</article>`;
   }
 
   const activeItem = getActiveSalonMedia(items);
@@ -4333,30 +4342,44 @@ function renderSalonMarkup() {
     });
   }
 
+  const isHomeCategory = state.salonUi.category === "home";
+  const categoryItems = getSalonMediaForCategory();
+
   return `
     <section class="view-stage">
       ${renderViewHero({
         eyebrow: "Salon",
-        title: "Galeria del salon.",
+        title: "Imagenes para la web publica.",
         description: "Sube fotos del local, ordénalas en el carrusel y decide cuales se muestran en la web publica.",
         chip: "Principal"
       })}
+      <div class="section-tabs" role="tablist" aria-label="Categoria de imagenes">
+        <button class="section-tabs__button ${isHomeCategory ? "is-active" : ""}" type="button" role="tab" aria-selected="${isHomeCategory}" data-action="set-salon-category" data-category="home">Inicio</button>
+        <button class="section-tabs__button ${!isHomeCategory ? "is-active" : ""}" type="button" role="tab" aria-selected="${!isHomeCategory}" data-action="set-salon-category" data-category="salon">Salon</button>
+      </div>
       <section class="section-grid section-grid--split">
         <article class="surface-panel">
           <div class="surface-panel__header">
             <div>
               <p class="eyebrow">Carga</p>
-              <h3 id="salon-form-title">Nueva imagen del salon</h3>
+              <h3 id="salon-form-title">Nueva imagen de ${isHomeCategory ? "inicio" : "salon"}</h3>
             </div>
-            <span class="card-chip">Galeria</span>
+            <span class="card-chip">${isHomeCategory ? "Inicio" : "Galeria"}</span>
           </div>
           <form class="editor-form" id="salon-form">
             <input id="salon-media-id" type="hidden">
             <div class="form-grid">
               <label>
                 <span>Titulo</span>
-                <input id="salon-title" type="text" placeholder="Ej. Sector de recepcion">
+                <input id="salon-title" type="text" ${isHomeCategory ? "required" : ""} placeholder="${isHomeCategory ? "Ej. Un espacio pensado para vos" : "Ej. Sector de recepcion"}">
               </label>
+
+              ${isHomeCategory ? `
+                <label>
+                  <span>Detalle</span>
+                  <input id="salon-detail" type="text" required placeholder="Ej. Conocenos y reserva tu turno online">
+                </label>
+              ` : ""}
 
               <label>
                 <span>Orden en el carrusel</span>
@@ -4388,9 +4411,9 @@ function renderSalonMarkup() {
           <div class="surface-panel__header">
             <div>
               <p class="eyebrow">Carrusel actual</p>
-              <h3>Imagenes del local</h3>
+              <h3>Imagenes de ${isHomeCategory ? "inicio" : "salon"}</h3>
             </div>
-            <span class="card-chip" id="salon-list-count">${escapeHtml(state.salonMedia.length)} imagenes</span>
+            <span class="card-chip" id="salon-list-count">${escapeHtml(categoryItems.length)} imagenes</span>
           </div>
           <p>Desde aqui puedes revisar como rota la galeria, ocultar una foto sin borrarla o reemplazarla cuando quieras.</p>
           <div id="salon-media-carousel"></div>
@@ -5353,6 +5376,7 @@ function populateSalonForm() {
   const item = state.salonMedia.find((entry) => entry.id === state.editor.salonMediaId);
   const salonMediaIdInput = getViewElement("salon-media-id");
   const salonTitleInput = getViewElement("salon-title");
+  const salonDetailInput = getViewElement("salon-detail");
   const salonSortOrderInput = getViewElement("salon-sort-order");
   const salonVisibleInput = getViewElement("salon-visible");
   const salonImageInput = getViewElement("salon-image");
@@ -5366,11 +5390,16 @@ function populateSalonForm() {
 
   salonMediaIdInput.value = item?.id || "";
   salonTitleInput.value = item?.title || "";
+  if (salonDetailInput) {
+    salonDetailInput.value = item?.detail || "";
+  }
   salonSortOrderInput.value = item ? Number(item.sortOrder || 0) : "";
   salonVisibleInput.checked = item ? item.visible !== false : true;
   salonImageInput.value = "";
   salonImagePreview.innerHTML = buildSalonImagePreviewHtml(item);
-  salonFormTitle.textContent = item ? `Editando ${resolveSalonMediaTitle(item)}` : "Nueva imagen del salon";
+  salonFormTitle.textContent = item
+    ? `Editando ${resolveSalonMediaTitle(item)}`
+    : `Nueva imagen de ${state.salonUi.category === "home" ? "inicio" : "salon"}`;
   salonSubmit.textContent = item ? "Actualizar imagen" : "Guardar imagen";
   applyMessageToElement(getViewElement("salon-message"), state.messages.salon);
 }
@@ -6717,6 +6746,7 @@ async function saveSalonMedia(event) {
   }
 
   const salonTitleInput = getViewElement("salon-title");
+  const salonDetailInput = getViewElement("salon-detail");
   const salonSortOrderInput = getViewElement("salon-sort-order");
   const salonVisibleInput = getViewElement("salon-visible");
   const salonImageInput = getViewElement("salon-image");
@@ -6725,6 +6755,12 @@ async function saveSalonMedia(event) {
     ? tenantDocRef("salonMedia", state.editor.salonMediaId)
     : doc(tenantCollectionRef("salonMedia"));
   const selectedImage = salonImageInput?.files?.[0];
+  const isHomeCategory = state.salonUi.category === "home";
+
+  if (isHomeCategory && (!salonTitleInput?.value.trim() || !salonDetailInput?.value.trim())) {
+    setScopedMessage("salon", "Completa el titulo y el detalle de la imagen de inicio.", "error");
+    return;
+  }
 
   if (!currentItem && !selectedImage) {
     setScopedMessage("salon", "Sube una imagen antes de guardar la foto del salon.", "error");
@@ -6735,8 +6771,10 @@ async function saveSalonMedia(event) {
     tenantId: getTenantId(),
     adminId: state.user.uid,
     title: salonTitleInput?.value.trim() || "",
+    detail: salonDetailInput?.value.trim() || "",
+    category: isHomeCategory ? "home" : "salon",
     visible: salonVisibleInput?.checked !== false,
-    sortOrder: Number(salonSortOrderInput?.value || getSortedSalonMedia().length + 1),
+    sortOrder: Number(salonSortOrderInput?.value || getSalonMediaForCategory().length + 1),
     updatedAt: serverTimestamp()
   };
 
@@ -6752,7 +6790,7 @@ async function saveSalonMedia(event) {
       }
 
       const webpFile = await convertImageFileToWebp(selectedImage);
-      const storagePath = `tenants/${getTenantId()}/salon/${salonRef.id}/slide.webp`;
+      const storagePath = `tenants/${getTenantId()}/salon/${isHomeCategory}/${salonRef.id}/slide.webp`;
       const imageRef = ref(storage, storagePath);
 
       await uploadBytes(imageRef, webpFile, {
@@ -6887,6 +6925,7 @@ function editSalonMedia(salonMediaId) {
   state.editor.salonMediaId = salonMediaId;
   state.salonUi.activeId = salonMediaId;
   const item = state.salonMedia.find((entry) => entry.id === salonMediaId);
+  state.salonUi.category = getSalonMediaCategory(item);
   setScopedMessage("salon", item ? `Editando ${resolveSalonMediaTitle(item)}.` : "Editando imagen del salon.", "warning");
   populateSalonForm();
   getViewElement("salon-title")?.focus();
@@ -6901,7 +6940,7 @@ function selectSalonMedia(salonMediaId) {
 }
 
 function shiftSalonCarousel(direction) {
-  const items = getSortedSalonMedia();
+  const items = getSalonMediaForCategory();
 
   if (items.length <= 1) {
     return;
@@ -7994,6 +8033,15 @@ function handleViewClick(event) {
 
     if (action === "edit-salon-media" && id) {
       editSalonMedia(id);
+      return;
+    }
+
+    if (action === "set-salon-category") {
+      const category = actionButton.dataset.category === "salon" ? "salon" : "home";
+      state.salonUi.category = category;
+      state.salonUi.activeId = "";
+      resetSalonEditor({ preserveMessage: true });
+      renderActiveView();
       return;
     }
 
